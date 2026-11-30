@@ -196,6 +196,7 @@ dk_fastlane_preflight() {
     dk_gradle_stop_daemons
   fi
   dir="$ROOT/$(dk_t "$id" dir .)"
+  dk_fastlane_apple "$id" && dk_xcode_node "$dir"
   local gemfile
   gemfile="$(dk_t "$id" gemfile)"
   (
@@ -203,6 +204,24 @@ dk_fastlane_preflight() {
     cd "$dir" && bundle check >/dev/null
   ) || die "Ruby gems missing for $(dk_t "$id" name): run bundle install."
   echo "$(dk_t "$id" name): $(dk_fastlane_store "$id"), key $(basename "$key"), gems installed."
+}
+
+# dk_xcode_node <app dir>: React Native's Xcode build scripts run Node from
+# NODE_BINARY in ios/.xcode.env.local, a git-ignored file pinned to one Node
+# because Xcode doesn't see the shell's PATH. When that Node is gone (nvm
+# moved to a new version), the archive fails minutes in, inside a build
+# script ("node: No such file or directory"). Preflight points it at this
+# shell's node instead, and says so. A value built at run time ($(...)) is
+# left alone.
+dk_xcode_node() {
+  local file="$1/ios/.xcode.env.local" pinned node
+  [[ -f "$file" ]] || return 0
+  pinned="$(sed -n 's/^[[:space:]]*export NODE_BINARY=//p' "$file" | tail -n 1)"
+  pinned="${pinned%\"}" pinned="${pinned#\"}" pinned="${pinned%\'}" pinned="${pinned#\'}"
+  [[ -n "$pinned" && "$pinned" != *'$'* && ! -x "$pinned" ]] || return 0
+  node="$(command -v node)" || die "ios/.xcode.env.local points Xcode at $pinned, which is gone, and there's no node on PATH to use instead."
+  sed -i.bak "s|^[[:space:]]*export NODE_BINARY=.*|export NODE_BINARY=$node|" "$file" && rm -f "$file.bak"
+  echo "Xcode's Node: ${file#"$ROOT"/} pointed at $pinned, which is gone; now $node."
 }
 
 # dk_upload_key_sha256: the upload key's certificate SHA-256, as keytool

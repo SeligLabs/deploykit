@@ -323,6 +323,19 @@ dk_config parameters "APP_STORE_CONNECT_API_KEY_ID=/apple/asc#keyId APP_STORE_CO
     fail "a parameter file outlived the run"
 }
 
+case_xcode_node() {
+  ios_ready xcode-node
+  # The app's git-ignored Xcode env file pins a Node that's gone.
+  printf 'apps/*/ios/.xcode.env.local\n' >>"$APP/.gitignore"
+  git -C "$APP" commit -qam ignore && git -C "$APP" push -q origin main
+  mkdir -p "$APP/apps/mobile/ios"
+  printf 'export NODE_BINARY=/nonexistent/node/v1/bin/node\n' >"$APP/apps/mobile/ios/.xcode.env.local"
+  deploy "1\n" mobile:ios
+  expect_rc 0
+  expect_out "Xcode's Node: apps/mobile/ios/.xcode.env.local pointed at /nonexistent/node/v1/bin/node, which is gone"
+  grep -qx "export NODE_BINARY=$(command -v node)" "$APP/apps/mobile/ios/.xcode.env.local" || fail "NODE_BINARY wasn't repointed"
+}
+
 case_demo() {
   fresh demo
   local head
@@ -534,7 +547,7 @@ case_usage() {
 
 SCENARIOS=(full outputs_ready failed_lint cancel target_fails unticked_group group_command gradle_busy
   sites_only first_deploy_target_command infra reuse already_uploaded watch_missing watch_version xctest_fails
-  no_simulators tv_leanback bump publish_site outputs_live outputs_stale_only store_without_outputs env_sync sso_margin settings parameters demo usage)
+  no_simulators tv_leanback bump publish_site outputs_live outputs_stale_only store_without_outputs env_sync sso_margin settings parameters xcode_node demo usage)
 [[ $# -gt 0 ]] && SCENARIOS=("$@")
 for s in "${SCENARIOS[@]}"; do
   CASE_OK=1
