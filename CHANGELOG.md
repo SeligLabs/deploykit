@@ -2,7 +2,7 @@
 
 Semver. A change to anything in CONTRACT.md is a major (API) change: `DK_API` goes up and the entry says how to move. New work goes under `## Unreleased`; `bash scripts/release.sh` turns that into the release's heading.
 
-## Unreleased
+## 0.0.9 (2026-11-30)
 
 - **Parameters are read in their own region:** `dk_config parameters_region` (default `us-east-1`). 0.0.8 read them in the AWS CLI's region, which an app's own `AWS_REGION` sets (freebox's is `us-east-2`), so every parameter counted as missing there.
 
