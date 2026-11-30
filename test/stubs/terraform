@@ -1,13 +1,27 @@
 #!/usr/bin/env bash
 # Stub: init, state, plan (-out, -detailed-exitcode 2), show -json, apply, output.
+# STUB_TF_NET="<subcommand> ...": the first call of each fails as a dropped
+# connection does (STUB_TF_ERRORED=1: an apply's leaves errored.tfstate, as
+# when the state couldn't be saved). STUB_RESUME_OTHER=1: a plan saved as
+# *resume* changes a resource the first plan didn't.
 [[ "$1" == -chdir=* ]] && shift
 echo "terraform $* (TF_VAR_push_key=${TF_VAR_push_key:-})" >>"$STUB_LOG"
+if [[ " ${STUB_TF_NET:-} " == *" $1 "* && ! -f "$(dirname "$STUB_LOG")/tf-net-$1" ]]; then
+  touch "$(dirname "$STUB_LOG")/tf-net-$1"
+  [[ "$1" == apply && -n "${STUB_TF_ERRORED:-}" ]] && echo '{}' >errored.tfstate
+  echo "Error: request send failed, Post \"https://logs.us-east-1.amazonaws.com/\": dial tcp: lookup logs.us-east-1.amazonaws.com: no such host" >&2
+  exit 1
+fi
 case "$1" in
   init|import|force-unlock) exit 0 ;;
   state) echo aws_lambda_function.a ;;
   plan) for a in "$@"; do [[ $a == -out=* ]] && echo plan >"${a#-out=}"; done
         echo 'aws_lambda_function.a: Refreshing state...'; exit "${STUB_PLAN_STATUS:-2}" ;;
-  show) echo '{"resource_changes":[{"mode":"managed","address":"aws_lambda_function.a","type":"aws_lambda_function","change":{"actions":["update"]}}]}' ;;
+  show) if [[ "$*" == *resume* && -n "${STUB_RESUME_OTHER:-}" ]]; then
+          echo '{"resource_changes":[{"mode":"managed","address":"aws_s3_bucket.b","type":"aws_s3_bucket","change":{"actions":["delete"]}}]}'
+        else
+          echo '{"resource_changes":[{"mode":"managed","address":"aws_lambda_function.a","type":"aws_lambda_function","change":{"actions":["update"]}}]}'
+        fi ;;
   apply) echo 'aws_lambda_function.a: Modifications complete after 1s'
          touch "$(dirname "$STUB_LOG")/tf-applied" ;;
   # The state's outputs: none until an apply (STUB_OUTPUTS=1: some already).

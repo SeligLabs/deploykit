@@ -7,6 +7,13 @@ if [[ "$1 $2 $3" == "configure get sso_session" ]]; then
   exit 0
 fi
 [[ "$1" == configure ]] && exit 1
+# STUB_AWS_NET="<service> <command>": its first call fails as a dropped
+# connection does (the AWS CLI's message).
+if [[ -n "${STUB_AWS_NET:-}" && "$1 $2" == "$STUB_AWS_NET" && ! -f "$(dirname "$STUB_LOG")/aws-net" ]]; then
+  touch "$(dirname "$STUB_LOG")/aws-net"
+  echo "Could not connect to the endpoint URL: \"https://s3.amazonaws.com/\"" >&2
+  exit 255
+fi
 # STUB_PARAMETERS: a directory of parameter values, one file per name with
 # its slashes as underscores (/apple/asc -> _apple_asc).
 if [[ "$1 $2" == "ssm get-parameter" ]]; then

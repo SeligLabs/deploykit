@@ -50,9 +50,16 @@ dk_outputs_fetch() {
     return 1
   fi
   eval "args=($(dk_c tf_init_args))"
-  TF_DATA_DIR="$dir" terraform -chdir="$ROOT/$(dk_c infra_dir)" init -input=false -reconfigure -lockfile=readonly \
-    ${args[@]+"${args[@]}"} >"$log" 2>&1 || return 1
-  TF_DATA_DIR="$dir" terraform -chdir="$ROOT/$(dk_c infra_dir)" output -json >"$json.tmp" 2>>"$log" || return 1
+  # Both read the state over the network: tried again after a network
+  # error (lib/net.sh), the init's output (and the output's errors) in $log.
+  local try=1
+  until TF_DATA_DIR="$dir" terraform -chdir="$ROOT/$(dk_c infra_dir)" init -input=false -reconfigure -lockfile=readonly \
+    ${args[@]+"${args[@]}"} >"$log" 2>&1 &&
+    TF_DATA_DIR="$dir" terraform -chdir="$ROOT/$(dk_c infra_dir)" output -json >"$json.tmp" 2>>"$log"; do
+    ((try < DK_NET_TRIES)) && dk_net_hiccup "$log" || return 1
+    dk_net_wait "$try"
+    try=$((try + 1))
+  done
   mv "$json.tmp" "$json"
 }
 

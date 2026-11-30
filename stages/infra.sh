@@ -62,7 +62,8 @@ aws_session_recheck() {
 # count_lines. The reader ignores SIGINT, so terraform's own first-Ctrl-C
 # shutdown runs (it finishes in-flight calls and unlocks); if it still exits
 # holding a lock this run took, that lock is released here. Returns
-# terraform's status.
+# terraform's status. The output is also kept in $WORK/tf-last.log, for the
+# network check (lib/net.sh).
 run_tf() {
   local -a reader=()
   while [[ $1 != -- ]]; do
@@ -73,7 +74,8 @@ run_tf() {
   local since status
   since=$(date -u +%Y-%m-%dT%H:%M:%S)
   set +e
-  terraform "$@" 2>&1 | {
+  # tee -i: Ctrl-C must reach terraform, not break the pipe it writes into.
+  terraform "$@" 2>&1 | tee -i "$WORK/tf-last.log" | {
     trap '' INT
     count_lines "${reader[@]}"
   }
@@ -201,7 +203,9 @@ infra_init() {
   # dk_config tf_init_args, expanded here (in the plan's thread, after the
   # secrets): a partial S3 backend's -backend-config=key=$STAGE.tfstate.
   eval "args=($(dk_c tf_init_args))"
-  terraform init -input=false ${args[@]+"${args[@]}"} >/dev/null
+  # Tried again after a network error (lib/net.sh); stdout's chatter
+  # hidden, errors shown.
+  dk_net_retry terraform init -input=false ${args[@]+"${args[@]}"} >/dev/null
   dk_hook infra_init_hook
   cd "$ROOT"
 }
@@ -210,18 +214,26 @@ infra_init() {
 # status (0 no changes, 2 changes) in $WORK/tfplan-status. Asks nothing.
 # shellcheck disable=SC2120 # plan_step passes -lock=false
 infra_plan_run() {
-  local status=0
+  local status try=1 refreshed
   local -a args=()
   # dk_config tf_plan_args, expanded here: -var-file=environments/$STAGE.tfvars.
   # The saved plan carries them to the apply.
   eval "args=($(dk_c tf_plan_args))"
   cd "$INFRA"
   # Resources and data sources in state: roughly how many the plan refreshes.
-  progress_total "$(terraform state list 2>/dev/null | wc -l | tr -d ' ')" "resources refreshed"
-  run_tf ': (Refreshing state\.\.\.|Read complete after)' -- \
-    plan -input=false -detailed-exitcode -parallelism="$TF_PARALLELISM" -out="$WORK/tfplan" \
-    ${args[@]+"${args[@]}"} "$@" ${TF_ARGS[@]+"${TF_ARGS[@]}"} || status=$?
-  ((status == 0 || status == 2)) || exit "$status"
+  refreshed="$(terraform state list 2>/dev/null | wc -l | tr -d ' ')"
+  # A plan changes nothing, so a network error just plans again.
+  while :; do
+    status=0
+    progress_total "$refreshed" "resources refreshed"
+    run_tf ': (Refreshing state\.\.\.|Read complete after)' -- \
+      plan -input=false -detailed-exitcode -parallelism="$TF_PARALLELISM" -out="$WORK/tfplan" \
+      ${args[@]+"${args[@]}"} "$@" ${TF_ARGS[@]+"${TF_ARGS[@]}"} || status=$?
+    ((status == 0 || status == 2)) && break
+    ((try < DK_NET_TRIES)) && dk_net_hiccup "$WORK/tf-last.log" || exit "$status"
+    dk_net_wait "$try"
+    try=$((try + 1))
+  done
   echo "$status" >"$WORK/tfplan-status"
   cd "$ROOT"
 }
@@ -281,9 +293,92 @@ infra_apply_run() {
   changes=$((create + update + 2 * replace + destroy))
   cd "$INFRA"
   progress_total "$changes" "resources" "$lambdas" "lambdas"
+  local status=0 since
+  since=$(date -u +%Y-%m-%dT%H:%M:%S)
   run_tf ': (Creation|Modifications|Destruction) complete' 'aws_lambda_function\.' -- \
-    apply -input=false -parallelism="$TF_PARALLELISM" "$WORK/tfplan"
+    apply -input=false -parallelism="$TF_PARALLELISM" "$WORK/tfplan" || status=$?
+  if ((status != 0)) && dk_net_hiccup "$WORK/tf-last.log"; then
+    status=0
+    infra_apply_resume "$since" || status=$?
+  fi
   cd "$ROOT"
+  return "$status"
+}
+
+# dk_plan_changes <plan file>: {address: actions} for every managed resource
+# the plan changes.
+dk_plan_changes() {
+  terraform show -json "$1" | jq -c '[.resource_changes[]? | select(.mode == "managed")
+    | select(.change.actions != ["no-op"] and .change.actions != ["read"])
+    | {key: .address, value: .change.actions}] | from_entries'
+}
+
+# dk_plan_within <approved changes> <new changes> (dk_plan_changes' JSON):
+# the new plan does nothing the approved one didn't: each address it changes
+# is the approved plan's, with only actions the approved plan had for it (a
+# replace cut off after its delete plans again as just the create).
+dk_plan_within() {
+  jq -en --argjson old "$1" --argjson new "$2" \
+    '$new | to_entries | all(.key as $k | .value | all(. as $a | ($old[$k] // []) | any(. == $a)))' >/dev/null
+}
+
+# infra_apply_resume: the apply stopped on a network error, part-way: a saved
+# plan can't be applied twice, so plan again (the state now holds what was
+# applied) and apply what is left, but only while the new plan stays within
+# the one approved at Start. Anything else stops, to be reviewed in a new run.
+# In the apply's thread (a subshell): the plan's secrets are loaded here too.
+# <since>: when the cut-off apply started (its lock is this run's to release).
+infra_apply_resume() {
+  local since=$1 try=1 status approved remaining
+  local -a args=()
+  # Terraform couldn't save the state it changed: it wrote it here instead.
+  # The remote state doesn't know what was just made, so a new plan would
+  # make it again. That state has to go up first (an older errored.tfstate
+  # is no better a base to plan on).
+  if [[ -f errored.tfstate ]]; then
+    echo "The connection dropped as Terraform saved the state, so it wrote it to $INFRA/errored.tfstate instead." >&2
+    echo "Once the network is back: cd $INFRA && terraform state push errored.tfstate (then delete the file), and run the deploy again." >&2
+    return 1
+  fi
+  approved="$(dk_plan_changes "$WORK/tfplan")" || approved=""
+  [[ -n "$approved" ]] || {
+    echo "Couldn't read the approved plan to compare against: the apply is incomplete. Run the deploy again." >&2
+    return 1
+  }
+  eval "args=($(dk_c tf_plan_args))"
+  dk_tf_secrets_load
+  dk_hook infra_secrets_hook
+  while ((try < DK_NET_TRIES)); do
+    dk_net_wait "$try"
+    try=$((try + 1))
+    echo "==> Planning again, to apply what the dropped connection left"
+    # The cut-off apply may not have managed to unlock the state either.
+    release_own_lock "$since"
+    status=0
+    run_tf ': (Refreshing state\.\.\.|Read complete after)' -- \
+      plan -input=false -detailed-exitcode -parallelism="$TF_PARALLELISM" -out="$WORK/tfplan-resume" \
+      ${args[@]+"${args[@]}"} ${TF_ARGS[@]+"${TF_ARGS[@]}"} || status=$?
+    if ((status == 0)); then
+      echo "Nothing left to apply: the apply had finished before the connection dropped."
+      return 0
+    elif ((status != 2)); then
+      dk_net_hiccup "$WORK/tf-last.log" && continue
+      return "$status"
+    fi
+    remaining="$(dk_plan_changes "$WORK/tfplan-resume")"
+    if ! dk_plan_within "$approved" "$remaining"; then
+      echo "The new plan changes more than the one approved at Start, so it isn't applied. Run the deploy again to review it." >&2
+      return 1
+    fi
+    echo "==> Applying the rest of the approved plan ($(jq 'length' <<<"$remaining") resources)"
+    status=0
+    run_tf ': (Creation|Modifications|Destruction) complete' 'aws_lambda_function\.' -- \
+      apply -input=false -parallelism="$TF_PARALLELISM" "$WORK/tfplan-resume" || status=$?
+    ((status == 0)) && return 0
+    dk_net_hiccup "$WORK/tf-last.log" || return "$status"
+  done
+  echo "The network kept failing: the apply is incomplete. Run the deploy again once the connection is back." >&2
+  return 1
 }
 
 # infra_apply_thread: Apply as a thread (the plan may be many minutes old, so

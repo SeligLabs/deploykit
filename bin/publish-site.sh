@@ -15,6 +15,8 @@ ROOT="${DK_APP_ROOT:-$(git rev-parse --show-toplevel 2>/dev/null || pwd)}"
 die() { printf '\e[1;31m%s\e[0m\n' "$*" >&2; exit 1; }
 step() { printf '\e[1m==> %s\e[0m\n' "$2"; }
 spinner_label() { :; }
+# shellcheck source=../lib/net.sh
+source "$DK_ROOT/lib/net.sh"
 # shellcheck source=../lib/site.sh
 source "$DK_ROOT/lib/site.sh"
 

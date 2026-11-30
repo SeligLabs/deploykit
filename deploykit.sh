@@ -31,6 +31,8 @@ source "$DK_ROOT/lib/tracker.sh"
 source "$DK_ROOT/lib/prompt.sh"
 # shellcheck source=lib/secrets.sh
 source "$DK_ROOT/lib/secrets.sh"
+# shellcheck source=lib/net.sh
+source "$DK_ROOT/lib/net.sh"
 # shellcheck source=lib/site.sh
 source "$DK_ROOT/lib/site.sh"
 # shellcheck source=lib/outputs.sh

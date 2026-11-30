@@ -40,7 +40,7 @@ fresh() {
     "tv tvos apps/tv/build/deploy/fixture-tv.ipa" "tv android apps/tv/android/app-release.aab" >"$SCRATCH/artifacts"
   : >"$SCRATCH/stub.log"
   # The stub Terraform's state: no outputs until an apply.
-  rm -f "$SCRATCH/tf-applied"
+  rm -f "$SCRATCH/tf-applied" "$SCRATCH"/tf-net-* "$SCRATCH/aws-net"
 }
 
 # deploy <input> <command...>: the app's deploy, its output in OUT, status RC.
@@ -237,6 +237,51 @@ case_infra() {
   # dk_config tf_init_args and tf_plan_args, with the stage expanded.
   expect_log "terraform init -input=false -reconfigure -backend-config=key=prod.tfstate"
   expect_log "terraform plan .*-var=stage=prod"
+}
+
+# A network error: the plan and init are tried again; an apply cut off
+# part-way plans again and applies the rest, within the approved plan only.
+case_net_plan() {
+  fresh net-plan
+  DK_NET_PAUSE=0 STUB_TF_NET="init plan output" deploy "y\n" infra
+  expect_rc 0
+  [[ "$(grep -c '^terraform output' "$SCRATCH/stub.log")" -ge 2 ]] || fail "the outputs weren't read again"
+  expect_out "A network error"
+  expect_out "Applied: 0 to create, 1 to update"
+  [[ "$(grep -c '^terraform plan' "$SCRATCH/stub.log")" == 2 ]] || fail "the plan ran $(grep -c '^terraform plan' "$SCRATCH/stub.log") times, want 2"
+}
+
+case_net_apply() {
+  fresh net-apply
+  DK_NET_PAUSE=0 STUB_TF_NET=apply deploy "y\n" infra
+  expect_rc 0
+  expect_out "Planning again, to apply what the dropped connection left"
+  expect_out "Applying the rest of the approved plan (1 resources)"
+  expect_log "terraform apply .*tfplan-resume"
+}
+
+case_net_apply_other() {
+  fresh net-apply-other
+  DK_NET_PAUSE=0 STUB_TF_NET=apply STUB_RESUME_OTHER=1 deploy "y\n" infra
+  expect_rc 1
+  expect_out "changes more than the one approved at Start"
+  expect_no_log "terraform apply .*tfplan-resume"
+}
+
+case_net_apply_errored() {
+  fresh net-apply-errored
+  DK_NET_PAUSE=0 STUB_TF_NET=apply STUB_TF_ERRORED=1 deploy "y\n" infra
+  expect_rc 1
+  expect_out "terraform state push errored.tfstate"
+  expect_no_log "terraform plan .*tfplan-resume"
+}
+
+case_net_other_failure() {
+  fresh net-other
+  DK_NET_PAUSE=0 STUB_PLAN_STATUS=1 deploy "y\n" infra
+  expect_rc 1
+  expect_no_out "A network error"
+  [[ "$(grep -c '^terraform plan' "$SCRATCH/stub.log")" == 1 ]] || fail "a non-network failure was planned again"
 }
 
 case_reuse() {
@@ -490,6 +535,17 @@ case_publish_site() {
   expect_log "s3 sync .*_next/static s3://www-ci/_next/static --cache-control public,max-age=31536000,immutable"
   expect_log "s3 sync .*apps/www/out s3://www-ci --delete --exclude _next/static/\* --exclude \.well-known/\*"
   expect_log "cloudfront create-invalidation --distribution-id ECI"
+  # A sync cut off by the network is run again.
+  fresh publish-net
+  : >"$SCRATCH/stub.log"
+  OUT="$(cd "$APP" && PATH="$KIT/test/stubs:$PATH" STUB_LOG="$SCRATCH/stub.log" STUB_AWS_NET="s3 sync" DK_NET_PAUSE=0 \
+    bash "$KIT/bin/deploykit" publish-site \
+    --build "mkdir -p apps/www/out/_next/static && echo www >apps/www/out/index.html" --out apps/www/out \
+    --bucket www-ci --distribution ECI 2>&1)"
+  RC=$?
+  expect_rc 0
+  expect_out "A network error"
+  [[ "$(grep -c 's3://www-ci/_next/static' "$SCRATCH/stub.log")" == 2 ]] || fail "the cut-off sync wasn't run again"
 }
 
 # A stale value in an env file loses to the state's: the build embeds the live one.
@@ -546,7 +602,7 @@ case_usage() {
 }
 
 SCENARIOS=(full outputs_ready failed_lint cancel target_fails unticked_group group_command gradle_busy
-  sites_only first_deploy_target_command infra reuse already_uploaded watch_missing watch_version xctest_fails
+  sites_only first_deploy_target_command infra net_plan net_apply net_apply_other net_apply_errored net_other_failure reuse already_uploaded watch_missing watch_version xctest_fails
   no_simulators tv_leanback bump publish_site outputs_live outputs_stale_only store_without_outputs env_sync sso_margin settings parameters xcode_node demo usage)
 [[ $# -gt 0 ]] && SCENARIOS=("$@")
 for s in "${SCENARIOS[@]}"; do
