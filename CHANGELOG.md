@@ -2,7 +2,7 @@
 
 Semver. A change to anything in CONTRACT.md is a major (API) change: `DK_API` goes up and the entry says how to move. New work goes under `## Unreleased`; `bash scripts/release.sh` turns that into the release's heading.
 
-## Unreleased
+## 0.0.10 (2026-11-30)
 
 - **Preflight repairs Xcode's Node:** React Native's Xcode build scripts run Node from `NODE_BINARY` in the app's git-ignored `ios/.xcode.env.local`, pinned to one Node because Xcode doesn't see the shell's PATH. When that Node is gone (nvm moved to a new version), the archive used to fail minutes in, inside "Replace Hermes" ("node: No such file or directory"). Preflight now points it at the shell's `node` and says so; a value built at run time (`$(command -v node)`) is left alone.
 
