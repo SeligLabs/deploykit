@@ -4,6 +4,11 @@
 echo "bundle $* (cwd ${PWD##*/})" >>"$STUB_LOG"
 [[ "$1" == check ]] && exit 0
 [[ "$1 $2" == "exec fastlane" ]] || exit 0
+# Which App Store Connect key the lane was handed: its ID and its .p8's
+# second line (the fixture's and the parameters scenario's differ).
+if [[ -n "${APP_STORE_CONNECT_API_KEY_PATH:-}" ]]; then
+  echo "ASC_KEY ${APP_STORE_CONNECT_API_KEY_ID:-} $(sed -n 2p "$APP_STORE_CONNECT_API_KEY_PATH" 2>/dev/null)" >>"$STUB_LOG"
+fi
 platform=$3 lane=$4
 shift 4
 out=""

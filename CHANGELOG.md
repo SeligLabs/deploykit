@@ -2,6 +2,10 @@
 
 Semver. A change to anything in CONTRACT.md is a major (API) change: `DK_API` goes up and the entry says how to move. New work goes under `## Unreleased`; `bash scripts/release.sh` turns that into the release's heading.
 
+## Unreleased
+
+- **Settings from AWS Parameter Store:** `dk_config parameters "NAME=/parameter[#field] ..."` (and `parameters_profile`, default `seliglabs`) reads a setting from a SecureString parameter, ahead of `settings_source_hook` and the settings files. A `_PATH` setting gets a file written owner-only into the run's work directory and erased at the end of the run (`rm -P`); `#field` picks a key out of a JSON value, so one parameter can hold the App Store Connect key's ID, issuer and `.p8`. A parameter still holding `PLACEHOLDER` counts as missing. `yarn deploy settings` shows the source (`parameter /apple/...#keyId`). Additive: an app without `parameters` is unchanged.
+
 ## 0.0.7 (2026-11-27)
 
 - **Dependencies:** the deploy UI builds on Bubble Tea 2.2.0, bubbles 2.2.2 and `charmbracelet/x/ansi` 0.12.0, with current `ultraviolet` and `uniseg`. From their notes: an escape sequence with more than 32 parameters no longer panics the renderer (`ansi`'s `DecodeSequence`, fixed in 0.11.10; any output the UI shows could carry one), an idle UI stops redrawing, and the terminal is restored after more kinds of failure (Bubble Tea 2.1.2 and 2.1.3). Bubble Tea 2.2.0's one addition, `View.ProgramResume`, isn't used. No change to the contract.

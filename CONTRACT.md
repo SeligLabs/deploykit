@@ -74,6 +74,7 @@ In a terminal every run is under the deploy UI. Set `DEPLOY_TUI=0` for the plain
 | `tf_init_args` | none | extra `terraform init` arguments, e.g. a partial S3 backend's `-reconfigure -backend-config=key=$STAGE.tfstate`; single-quoted, expanded in the plan's thread after `infra_secrets_hook` |
 | `tf_plan_args` | none | extra `terraform plan` arguments, e.g. `-var-file=environments/$STAGE.tfvars -var=stage=$STAGE`, expanded the same way; the saved plan carries them to the apply |
 | `settings_files` | `env/.env` | where settings are read from, by name (see Settings): the app's git-ignored base env file, which holds the release settings with the rest |
+| `parameters`, `parameters_profile` | none, `seliglabs` | settings read from AWS Parameter Store (SecureString), as `NAME=/parameter[#field]` words; `#field` picks a key out of a JSON value; read with that AWS profile (see Settings) |
 | `tui`, `notify`, `keep_logs` | `yes`, `yes`, `5` | the deploy UI, the notification at the end, how many runs' logs to keep; `DEPLOY_TUI=0`, `DEPLOY_NOTIFY=0` and `DEPLOY_KEEP_LOGS` in the shell override them for one run |
 | `outputs` | none | Terraform outputs read live from the state, as `NAME=output` words (`NAME_*=map_output`: one variable per key; `NAME?=output`: optional, never waited on); exported in Preflight and after the apply, over the env files. With it, `--waits-for outputs` waits until every mapped output has a value (unless the app defines `outputs_ready`) |
 | `outputs_files` | `env/${APP_ENV:-prod}.env` | where `yarn deploy env-sync` writes them: `file` (all), `file!A!B` (all but), `file:A,B` (only); an `env_sync_hook <json>` replaces it, and may call `dk_outputs_values <json>` (the mapped `NAME=value` lines) and pipe them to `node "$DK_ROOT/bin/env-write.mjs" <file> "<only>" "<except>"` |
@@ -193,9 +194,10 @@ Helpers an app may call: `step`, `step_mark`, `spinner_label`, `progress_total`,
 
 `dk_setting <NAME>` returns the first value it finds, from:
 1. the environment: the name, then an alias's old name (`dk_alias NAME OLD ...`)
-2. `settings_source_hook NAME`
-3. `settings_files`: the name in any of them, then an old name in any of them, so a setting renamed in one file beats its old name left in another
-4. the declared default
+2. `parameters`: its parameter in AWS Parameter Store. A name ending in `_PATH` gets a file holding the value, written owner-only in the run's work directory and erased when the run ends (`yarn deploy settings` checks the parameter and writes nothing); any other name gets the value. A parameter that can't be read, or still holds `PLACEHOLDER`, counts as missing here
+3. `settings_source_hook NAME`
+4. `settings_files`: the name in any of them, then an old name in any of them, so a setting renamed in one file beats its old name left in another
+5. the declared default
 
 An old name warns once per run.
 

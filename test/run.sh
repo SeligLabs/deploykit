@@ -290,6 +290,38 @@ case_settings() {
   [[ "$(grep -c 'is the old name of PLAY_JSON_KEY_PATH' <<<"$OUT")" == 1 ]] || fail "the old-name warning came $(grep -c 'is the old name' <<<"$OUT") times"
 }
 
+case_parameters() {
+  fresh parameters
+  local store="$SCRATCH/parameters"
+  mkdir -p "$store"
+  printf '%s' '{"keyId":"PARAMKEY","issuerId":"PARAMISSUER","key":"-----BEGIN PRIVATE KEY-----\nfrom-parameter\n-----END PRIVATE KEY-----\n"}' >"$store/_apple_asc"
+  printf '%s' '{"type":"service_account","from":"parameter"}' >"$store/_google_play"
+  # The store keys come from Parameter Store, not the settings file.
+  sed -i.bak '/^dk_config lint_lock/a\
+dk_config parameters "APP_STORE_CONNECT_API_KEY_ID=/apple/asc#keyId APP_STORE_CONNECT_API_KEY_ISSUER_ID=/apple/asc#issuerId APP_STORE_CONNECT_API_KEY_PATH=/apple/asc#key PLAY_JSON_KEY_PATH=/google/play"
+' "$APP/scripts/deploy/deploy.sh"
+  sed -i.bak -e '/^APP_STORE_CONNECT_API_KEY_/d' -e '/^PLAY_JSON_KEY_PATH=/d' "$APP/env/local.env"
+  rm -f "$APP/scripts/deploy/deploy.sh.bak" "$APP/env/local.env.bak"
+  git -C "$APP" commit -qam parameters && git -C "$APP" push -q origin main
+  STUB_PARAMETERS="$store" deploy "" settings
+  expect_rc 0
+  grep -E 'APP_STORE_CONNECT_API_KEY_ID +PARAMKEY +parameter /apple/asc#keyId' <<<"$OUT" >/dev/null || fail "the key ID isn't from its parameter"
+  grep -E 'PLAY_JSON_KEY_PATH +\(a file at deploy time\) +parameter /google/play' <<<"$OUT" >/dev/null || fail "the Play key isn't from its parameter"
+  # A parameter Terraform made but nobody filled counts as missing.
+  printf 'PLACEHOLDER' >"$store/_google_play"
+  STUB_PARAMETERS="$store" deploy "" settings
+  expect_rc 1
+  expect_out "1 missing."
+  printf '%s' '{"type":"service_account","from":"parameter"}' >"$store/_google_play"
+  # A deploy writes the .p8 for the lane, then erases it.
+  touch "$SCRATCH/tf-applied"
+  STUB_PARAMETERS="$store" deploy "1\n" mobile:ios
+  expect_rc 0
+  expect_log "^ASC_KEY PARAMKEY from-parameter$"
+  [[ -z "$(find "$SCRATCH" -name APP_STORE_CONNECT_API_KEY_PATH -o -name _apple_asc -path '*/parameters/*' 2>/dev/null | grep -v "^$store/")" ]] ||
+    fail "a parameter file outlived the run"
+}
+
 case_demo() {
   fresh demo
   local head
@@ -501,7 +533,7 @@ case_usage() {
 
 SCENARIOS=(full outputs_ready failed_lint cancel target_fails unticked_group group_command gradle_busy
   sites_only first_deploy_target_command infra reuse already_uploaded watch_missing watch_version xctest_fails
-  no_simulators tv_leanback bump publish_site outputs_live outputs_stale_only store_without_outputs env_sync sso_margin settings demo usage)
+  no_simulators tv_leanback bump publish_site outputs_live outputs_stale_only store_without_outputs env_sync sso_margin settings parameters demo usage)
 [[ $# -gt 0 ]] && SCENARIOS=("$@")
 for s in "${SCENARIOS[@]}"; do
   CASE_OK=1

@@ -7,6 +7,19 @@ if [[ "$1 $2 $3" == "configure get sso_session" ]]; then
   exit 0
 fi
 [[ "$1" == configure ]] && exit 1
+# STUB_PARAMETERS: a directory of parameter values, one file per name with
+# its slashes as underscores (/apple/asc -> _apple_asc).
+if [[ "$1 $2" == "ssm get-parameter" ]]; then
+  name=""
+  while (($#)); do
+    [[ "$1" == --name ]] && name=$2
+    shift
+  done
+  file="${STUB_PARAMETERS:-/nonexistent}/$(printf '%s' "$name" | tr '/' '_')"
+  [[ -f "$file" ]] || { echo "An error occurred (ParameterNotFound)" >&2; exit 254; }
+  jq -Rs '{Parameter: {Value: .}}' "$file"
+  exit 0
+fi
 case "$1 $2" in
   "s3 cp") [[ "$*" == *tflock* ]] && exit 1 ;;
   "s3api get-bucket-location") echo us-east-2 ;;

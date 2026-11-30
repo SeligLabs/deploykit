@@ -441,6 +441,9 @@ dk_cleanup() {
   for pid in ${lane_pids[@]+"${lane_pids[@]}"}; do wait "$pid" 2>/dev/null; done
   # After the lanes: nothing is reading package.json now.
   ((LINT_FAILED || UNDO_BUMP)) && version_undo
+  # The store keys the lanes read from Parameter Store, erased now that no
+  # lane is running.
+  dk_parameters_erase
   tracker_end "$rc"
   if [[ -n "${DEPLOY_WORK:-}" ]]; then
     # The deploy UI reads the last state and the threads' logs, which it

@@ -5,11 +5,12 @@
 # dk_setting <NAME> prints the first value found, from:
 #   1. the shell environment
 #   2. an alias's old name (dk_alias), with a one-time deprecation warning
-#   3. the app's settings_source_hook <NAME>, when it defines one (the
+#   3. AWS Parameter Store (dk_config parameters): see dk_parameter_setting
+#   4. the app's settings_source_hook <NAME>, when it defines one (the
 #      keychain, 1Password, anything that can print a value)
-#   4. the settings files, in order (dk_config settings_files; default
+#   5. the settings files, in order (dk_config settings_files; default
 #      env/.env), KEY=value lines as the env files have
-#   5. a declared default (dk_setting_declare)
+#   6. a declared default (dk_setting_declare)
 # and nothing when none has it; dk_setting_source says which one answered.
 #
 # dk_setting_require <NAME> ... stops with each missing one's hint.
@@ -46,7 +47,7 @@ dk_setting_file_value() {
 
 # dk_setting_lookup <NAME>: sets DK_SETTING_VALUE and DK_SETTING_FROM.
 dk_setting_lookup() {
-  local name=$1 old file var value
+  local name=$1 old file var value spec
   DK_SETTING_VALUE="" DK_SETTING_FROM=""
   var="DKS_${name}_aliases"
   # The environment: the name, then its old names.
@@ -60,6 +61,10 @@ dk_setting_lookup() {
       return 0
     fi
   done
+  if spec="$(dk_parameter_spec "$name")" && value="$(dk_parameter_setting "$name" "$spec")" && [[ -n "$value" ]]; then
+    DK_SETTING_VALUE=$value DK_SETTING_FROM="parameter $spec"
+    return 0
+  fi
   if declare -F settings_source_hook >/dev/null; then
     value="$(settings_source_hook "$name" 2>/dev/null)" || value=""
     if [[ -n "$value" ]]; then
@@ -91,6 +96,107 @@ dk_setting_lookup() {
   if [[ -n "${!var:-}" ]]; then
     DK_SETTING_VALUE="${!var}" DK_SETTING_FROM=default
   fi
+  return 0
+}
+
+# Parameters: settings stored once in AWS Parameter Store, SecureString
+# parameters a deploy reads with the parameters_profile login (default
+# seliglabs). dk_config parameters "NAME=/parameter[#field] ..." maps a
+# setting to one; #field picks a key out of a JSON value. A NAME ending in
+# _PATH gets a file holding the value, written owner-only into the run's
+# work directory and erased when the run ends (dk_parameters_erase); any
+# other NAME gets the value itself. A parameter that can't be read, or still
+# holds PLACEHOLDER (made by Terraform, its value not put yet), counts as
+# missing, so the next source can answer. Values are read once a run.
+
+# dk_parameter_spec <NAME>: its "/parameter[#field]", or fail.
+dk_parameter_spec() {
+  local spec
+  for spec in $(dk_c parameters); do
+    if [[ "${spec%%=*}" == "$1" ]]; then
+      printf '%s' "${spec#*=}"
+      return 0
+    fi
+  done
+  return 1
+}
+
+# dk_parameter_fetch <parameter> <file>: its value into the file, as is.
+dk_parameter_fetch() {
+  (
+    umask 077
+    aws ssm get-parameter --profile "$(dk_c parameters_profile seliglabs)" --name "$1" \
+      --with-decryption --output json 2>/dev/null | jq -j '.Parameter.Value // empty' >"$2"
+  ) && [[ -s "$2" && "$(head -c 12 "$2")" != PLACEHOLDER ]]
+}
+
+# dk_parameter_setting <NAME> <spec>: the setting's value (or its file's
+# path), or fail.
+dk_parameter_setting() {
+  local name=$1 parameter=${2%%#*} field="" dir raw out
+  [[ "$2" == *#* ]] && field=${2#*#}
+  if [[ -z "${WORK:-}" || ! -d "$WORK" ]]; then
+    # No run (yarn deploy settings): check it's there, write nothing.
+    raw="$(mktemp "${TMPDIR:-/tmp}/dk-parameter.XXXXXX")"
+    if dk_parameter_fetch "$parameter" "$raw" && { [[ -z "$field" ]] || jq -e --arg f "$field" '.[$f] // empty' "$raw" >/dev/null 2>&1; }; then
+      rm -Pf "$raw"
+      if [[ "$name" == *_PATH ]]; then
+        printf '(a file at deploy time)'
+      elif [[ -z "$field" ]]; then
+        printf 'set'
+      else
+        dk_parameter_field_preview "$name" "$parameter" "$field"
+      fi
+      return 0
+    fi
+    rm -Pf "$raw"
+    return 1
+  fi
+  dir="$WORK/parameters"
+  (umask 077 && mkdir -p "$dir") || return 1
+  raw="$dir/$(printf '%s' "$parameter" | tr '/' '_')"
+  if [[ ! -s "$raw" ]]; then
+    if ! { dk_parameter_fetch "$parameter" "$raw.$$" && mv "$raw.$$" "$raw"; }; then
+      rm -Pf "$raw.$$"
+      return 1
+    fi
+  fi
+  if [[ "$name" == *_PATH ]]; then
+    out="$dir/$name"
+    if [[ ! -s "$out" ]]; then
+      if ! {
+        (
+          umask 077
+          if [[ -n "$field" ]]; then jq -j --arg f "$field" '.[$f] // empty' "$raw" >"$out.$$"; else cat "$raw" >"$out.$$"; fi
+        ) && [[ -s "$out.$$" ]] && mv "$out.$$" "$out"
+      }; then
+        rm -Pf "$out.$$"
+        return 1
+      fi
+    fi
+    printf '%s' "$out"
+  elif [[ -n "$field" ]]; then
+    jq -j --arg f "$field" '.[$f] // empty' "$raw"
+  else
+    cat "$raw"
+  fi
+}
+
+# dk_parameter_field_preview <NAME> <parameter> <field>: a field's value for
+# yarn deploy settings (masked like the rest of the report).
+dk_parameter_field_preview() {
+  local raw value
+  raw="$(mktemp "${TMPDIR:-/tmp}/dk-parameter.XXXXXX")"
+  dk_parameter_fetch "$2" "$raw" && value="$(jq -j --arg f "$3" '.[$f] // empty' "$raw")"
+  rm -Pf "$raw"
+  printf '%s' "${value:-}"
+}
+
+# dk_parameters_erase: the run's parameter files, gone (dk_cleanup).
+dk_parameters_erase() {
+  [[ -n "${WORK:-}" && -d "$WORK/parameters" ]] || return 0
+  rm -Pf "$WORK/parameters/"* 2>/dev/null
+  rmdir "$WORK/parameters" 2>/dev/null
   return 0
 }
 
