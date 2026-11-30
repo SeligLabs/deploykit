@@ -2,6 +2,10 @@
 
 Semver. A change to anything in CONTRACT.md is a major (API) change: `DK_API` goes up and the entry says how to move. New work goes under `## Unreleased`; `bash scripts/release.sh` turns that into the release's heading.
 
+## Unreleased
+
+- **Parameters are read in their own region:** `dk_config parameters_region` (default `us-east-1`). 0.0.8 read them in the AWS CLI's region, which an app's own `AWS_REGION` sets (freebox's is `us-east-2`), so every parameter counted as missing there.
+
 ## 0.0.8 (2026-11-30)
 
 - **Settings from AWS Parameter Store:** `dk_config parameters "NAME=/parameter[#field] ..."` (and `parameters_profile`, default `seliglabs`) reads a setting from a SecureString parameter, ahead of `settings_source_hook` and the settings files. A `_PATH` setting gets a file written owner-only into the run's work directory and erased at the end of the run (`rm -P`); `#field` picks a key out of a JSON value, so one parameter can hold the App Store Connect key's ID, issuer and `.p8`. A parameter still holding `PLACEHOLDER` counts as missing. `yarn deploy settings` shows the source (`parameter /apple/...#keyId`). Additive: an app without `parameters` is unchanged.

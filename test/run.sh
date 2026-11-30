@@ -303,8 +303,9 @@ dk_config parameters "APP_STORE_CONNECT_API_KEY_ID=/apple/asc#keyId APP_STORE_CO
   sed -i.bak -e '/^APP_STORE_CONNECT_API_KEY_/d' -e '/^PLAY_JSON_KEY_PATH=/d' "$APP/env/local.env"
   rm -f "$APP/scripts/deploy/deploy.sh.bak" "$APP/env/local.env.bak"
   git -C "$APP" commit -qam parameters && git -C "$APP" push -q origin main
-  STUB_PARAMETERS="$store" deploy "" settings
+  AWS_REGION=us-east-2 STUB_PARAMETERS="$store" deploy "" settings
   expect_rc 0
+  expect_log "ssm get-parameter --profile seliglabs --region us-east-1 "
   grep -E 'APP_STORE_CONNECT_API_KEY_ID +PARAMKEY +parameter /apple/asc#keyId' <<<"$OUT" >/dev/null || fail "the key ID isn't from its parameter"
   grep -E 'PLAY_JSON_KEY_PATH +\(a file at deploy time\) +parameter /google/play' <<<"$OUT" >/dev/null || fail "the Play key isn't from its parameter"
   # A parameter Terraform made but nobody filled counts as missing.

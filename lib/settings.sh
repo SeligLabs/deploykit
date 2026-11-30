@@ -101,7 +101,8 @@ dk_setting_lookup() {
 
 # Parameters: settings stored once in AWS Parameter Store, SecureString
 # parameters a deploy reads with the parameters_profile login (default
-# seliglabs). dk_config parameters "NAME=/parameter[#field] ..." maps a
+# seliglabs) in parameters_region (default us-east-1; named, so an app's own
+# AWS_REGION doesn't send the read elsewhere). dk_config parameters "NAME=/parameter[#field] ..." maps a
 # setting to one; #field picks a key out of a JSON value. A NAME ending in
 # _PATH gets a file holding the value, written owner-only into the run's
 # work directory and erased when the run ends (dk_parameters_erase); any
@@ -125,8 +126,8 @@ dk_parameter_spec() {
 dk_parameter_fetch() {
   (
     umask 077
-    aws ssm get-parameter --profile "$(dk_c parameters_profile seliglabs)" --name "$1" \
-      --with-decryption --output json 2>/dev/null | jq -j '.Parameter.Value // empty' >"$2"
+    aws ssm get-parameter --profile "$(dk_c parameters_profile seliglabs)" --region "$(dk_c parameters_region us-east-1)" \
+      --name "$1" --with-decryption --output json 2>/dev/null | jq -j '.Parameter.Value // empty' >"$2"
   ) && [[ -s "$2" && "$(head -c 12 "$2")" != PLACEHOLDER ]]
 }
 
