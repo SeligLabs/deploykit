@@ -124,6 +124,21 @@ login() {
   rm -f "$out"
 }
 
+# A login inside a live IAM Identity Center sign-in session gets a token that
+# ends with that session: the browser, still signed in, approves at once, and
+# the token is no longer-lived than before. When that leaves under the margin,
+# end the session (aws sso logout, which signs the portal out too) and log in
+# once more, which starts a new one (iris, 2026-12-01: every deploy asked to
+# log in, finished at once, and asked again).
+renew() {
+  local left
+  left=$(token_seconds_left)
+  [[ -n "$left" ]] && ((left > 0)) || return 1
+  echo "[aws-session] Your IAM Identity Center session ends in $((left / 60)) min, and a login inside it can't outlast it: signing out (aws sso logout) to start a new one. Sign in fully in the browser." >&2
+  aws sso logout ${profile_args[@]+"${profile_args[@]}"} >/dev/null 2>&1
+  login && check
+}
+
 ensure() {
   if ! command -v aws >/dev/null 2>&1; then
     echo "[aws-session] aws CLI not found: brew install awscli" >&2
@@ -137,7 +152,10 @@ ensure() {
   # Under the deploy UI the deploy has no terminal, but someone is watching
   # and aws sso login only needs a browser.
   if [[ (-t 0 && -t 1) || "${DEPLOY_UI:-}" == tui ]]; then
-    login && check
+    login || return 1
+    check
+    (($? == 1)) || return 0
+    renew
     return $?
   fi
   echo "[aws-session] AWS SSO session expired. Run: aws sso login${PROFILE:+ --profile $PROFILE}" >&2

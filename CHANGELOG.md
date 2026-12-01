@@ -2,6 +2,10 @@
 
 Semver. A change to anything in CONTRACT.md is a major (API) change: `DK_API` goes up and the entry says how to move. New work goes under `## Unreleased`; `bash scripts/release.sh` turns that into the release's heading.
 
+## Unreleased
+
+- **A login that can't outlast the sign-in session starts a new one:** a token with under 30 minutes left counts as expired, but a login inside a live IAM Identity Center session gets a token that ends with that session. The browser, still signed in, approves at once, so every deploy asked to log in, finished straight away, and asked again. When a login still leaves under the margin, `bin/aws-session.sh` now signs out (`aws sso logout`, which ends the portal session too) and logs in once more. You sign in fully in the browser, and the new session runs its full length. No change for an app.
+
 ## 0.0.11 (2026-11-30)
 
 - **Network hiccups are tried again:** a dropped connection or a DNS lookup failing for a moment ("dial tcp: lookup logs.us-east-1.amazonaws.com: no such host") used to fail the whole deploy at the Terraform plan. Now `terraform init`, the plan, the outputs read and the site uploads (S3 syncs, the CloudFront invalidation) run again when their output shows a network error: three tries in all, 15 s then 30 s apart (`DK_NET_TRIES`, `DK_NET_PAUSE`). Any other failure fails at once, as before. The apply isn't repeated blindly (a saved plan can't be applied twice): cut off by the network part-way, it plans again from the state it left and applies the rest, but only while that new plan changes nothing the approved one didn't (an address it changes, an action it takes); otherwise it stops and says to run the deploy again to review. Apps may call the same helper, `dk_net_retry`. Additive: no change for an app.

@@ -458,6 +458,32 @@ case_sso_margin() {
   printf '{"expiresAt":"%s"}' "$(date -u -r $(($(date +%s) + 7200)) +%Y-%m-%dT%H:%M:%SZ 2>/dev/null || date -u -d @$(($(date +%s) + 7200)) +%Y-%m-%dT%H:%M:%SZ)" >"$cache"
   sso_ensure
   expect_rc 0
+
+  # Under the deploy UI it logs in. A login inside a session that ends in 17
+  # minutes gets a token ending then too: it signs out, logs in once more and
+  # gets a new session, instead of asking again on every deploy.
+  printf '{"expiresAt":"%s"}' "$(date -u -r $(($(date +%s) + 1020)) +%Y-%m-%dT%H:%M:%SZ 2>/dev/null || date -u -d @$(($(date +%s) + 1020)) +%Y-%m-%dT%H:%M:%SZ)" >"$cache"
+  : >"$SCRATCH/stub.log"
+  rm -f "$SCRATCH/sso-logged-out"
+  OUT="$(env HOME="$home" PATH="$KIT/test/stubs:$PATH" STUB_LOG="$SCRATCH/stub.log" STUB_SSO_SESSION=deploy-sso \
+    STUB_SSO_CACHE="$cache" STUB_SSO_SESSION_LEFT=1020 DEPLOY_UI=tui \
+    AWS_PROFILE=stub bash "$KIT/bin/aws-session.sh" ensure 2>&1 </dev/null)"
+  RC=$?
+  expect_rc 0
+  expect_out "a login inside it can't outlast it"
+  [[ "$(grep -c '^aws sso login' "$SCRATCH/stub.log")" == 2 ]] || fail "expected two logins around the sign-out"
+  grep -q '^aws sso logout' "$SCRATCH/stub.log" || fail "no sign-out before the second login"
+
+  # A login that starts a new session isn't followed by a sign-out.
+  printf '{"expiresAt":"%s"}' "$(date -u -r $(($(date +%s) + 600)) +%Y-%m-%dT%H:%M:%SZ 2>/dev/null || date -u -d @$(($(date +%s) + 600)) +%Y-%m-%dT%H:%M:%SZ)" >"$cache"
+  : >"$SCRATCH/stub.log"
+  rm -f "$SCRATCH/sso-logged-out"
+  OUT="$(env HOME="$home" PATH="$KIT/test/stubs:$PATH" STUB_LOG="$SCRATCH/stub.log" STUB_SSO_SESSION=deploy-sso \
+    STUB_SSO_CACHE="$cache" DEPLOY_UI=tui \
+    AWS_PROFILE=stub bash "$KIT/bin/aws-session.sh" ensure 2>&1 </dev/null)"
+  RC=$?
+  expect_rc 0
+  ! grep -q '^aws sso logout' "$SCRATCH/stub.log" || fail "signed out after a login that was long enough"
 }
 
 # --tv: an Android TV bundle without leanback stops before the upload.
