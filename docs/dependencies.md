@@ -11,9 +11,9 @@ Checks: (cd tui && test -z "$(gofmt -l .)" && go vet ./... && go test ./...) && 
 
 ## Notes
 
-- Never run `scripts/release.sh` from an update, not even `--dry-run`: a release is the owner's to make. An update's commits stay under `## Unreleased` in CHANGELOG.md, which becomes the release's notes.
+- An update's push is released by CI like any other (the next patch, its notes from the commits); use `[skip release]` in the commit message to hold it back.
 - The apps pin the kit by tag (`github:SeligLabs/deploykit#v<version>`), so they move only to a released tag, never to an unreleased commit.
-- README.md carries two versions `scripts/release.sh` doesn't write: the example pin (`#v<version>`, the newest released tag, never an unreleased one) and the CI snippet's `webfactory/ssh-agent`.
+- README.md carries two versions CI doesn't write: the example pin (`#v<version>`, a released tag) and the CI snippet's `webfactory/ssh-agent`.
 - A dependency update leaves CONTRACT.md alone: any change there is a major.
 - The Go version has one source, the `go` line in `tui/go.mod` (CI reads it with `go-version-file`).
 - `github.com/rivo/uniseg` rides an untagged commit because bubbles 2.2.2 requires it, and `github.com/charmbracelet/ultraviolet` has no tags at all: let `go get` and `go mod tidy` choose both.

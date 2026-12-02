@@ -1,8 +1,12 @@
 # Changelog
 
-Semver. A change to anything in CONTRACT.md is a major (API) change: `DK_API` goes up and the entry says how to move. New work goes under `## Unreleased`; `bash scripts/release.sh` turns that into the release's heading.
+Semver. A change to anything in CONTRACT.md is a major (API) change: `DK_API` goes up and the release says how to move.
 
-## Unreleased
+**From v0.0.12, each release's notes are on its GitHub release** (github.com/SeligLabs/deploykit/releases), which CI writes when it tags: every push to main that passes the checks is the next patch, and a minor or major is `gh workflow run CI -f bump=minor` (README.md). This file keeps the releases before that.
+
+## 0.0.12
+
+- **Released by CI, like the other kits:** every push to main that passes is tagged with the next patch and gets a GitHub release; `scripts/release.sh` is gone. The version is the tag alone (package.json's stays 0.0.0): `deploykit version` and the API-mismatch message show the tag the app pins, or `git describe` for a working copy (`DEPLOYKIT_DEV`). No change for an app.
 
 - **A login that can't outlast the sign-in session starts a new one:** a token with under 30 minutes left counts as expired, but a login inside a live IAM Identity Center session gets a token that ends with that session. The browser, still signed in, approves at once, so every deploy asked to log in, finished straight away, and asked again. When a login still leaves under the margin, `bin/aws-session.sh` now signs out (`aws sso logout`, which ends the portal session too) and logs in once more. You sign in fully in the browser, and the new session runs its full length. No change for an app.
 

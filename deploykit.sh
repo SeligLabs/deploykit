@@ -17,11 +17,13 @@ set -euo pipefail
 
 DK_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 DK_API=1
-DK_VERSION="$(sed -n 's/^[[:space:]]*"version":[[:space:]]*"\([^"]*\)".*/\1/p' "$DK_ROOT/package.json" | head -n 1)"
 # The app's deploy.sh, which dk_main runs again under the env loader and the
 # deploy UI, and the app's root (its git checkout).
 DK_CALLER="$(cd "$(dirname "${BASH_SOURCE[1]}")" && pwd)/$(basename "${BASH_SOURCE[1]}")"
 ROOT="$(git -C "$(dirname "$DK_CALLER")" rev-parse --show-toplevel)"
+# shellcheck source=lib/version.sh
+source "$DK_ROOT/lib/version.sh"
+DK_VERSION="$(dk_kit_version "$DK_ROOT" "$ROOT")"
 
 # shellcheck source=lib/env.sh
 source "$DK_ROOT/lib/env.sh"

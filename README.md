@@ -10,7 +10,7 @@ Start with [CONTRACT.md](CONTRACT.md).
 
 ## Using it in an app
 
-1. `package.json`: `"@seliglabs/deploykit": "github:SeligLabs/deploykit#v0.0.6"` and `"deploy": "bash scripts/deploy/deploy.sh"`.
+1. `package.json`: `"@seliglabs/deploykit": "github:SeligLabs/deploykit#v0.0.12"` and `"deploy": "bash scripts/deploy/deploy.sh"`.
 2. CI: a read-only deploy key on this repo, added to the app's repo as the secret `DEPLOYKIT_SSH_KEY`, and before `yarn install`:
 
    ```yaml
@@ -26,4 +26,4 @@ Start with [CONTRACT.md](CONTRACT.md).
 - `DEPLOYKIT_DEV=../deploykit yarn deploy demo` points an app at this checkout.
 - `bash test/run.sh` runs the scenarios against `test/fixture` with stub tools.
 - `cd tui && go test ./...` runs the UI's tests.
-- To release: write what changed under `## Unreleased` in CHANGELOG.md, then `bash scripts/release.sh [patch|minor|major|<x.y.z>]` (no argument: package.json's version, when it isn't tagged yet). It checks git, runs every check and the scenarios, commits `Release v<version>`, asks once, then tags, pushes and creates the GitHub release. `--dry-run` does the checks and changes nothing. Then bump each app's dependency to the new tag.
+- **Releases are CI's:** every push to `main` that passes the checks (gofmt, go vet and go test in `tui/`, shellcheck, the scenarios) is tagged with the next patch and gets a GitHub release, whose notes are what changed. `gh workflow run CI -f bump=minor` (or `major`) for a bigger step: a major changes CONTRACT.md and must raise `DK_API`, or the release stops. `[skip release]` in a commit message pushes without releasing. The tag is the version; apps move by bumping their pin.

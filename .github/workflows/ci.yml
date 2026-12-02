@@ -1,8 +1,35 @@
+# Checks on every pull request and push; on main, the next release.
+#
+# Every push to main that passes cuts the next patch (v0.0.11 -> v0.0.12): a
+# tag and a GitHub release whose notes are what changed (SeligLabs/actionKit's
+# tag-release; summarised by Claude with ANTHROPIC_API_KEY, GitHub's own
+# otherwise). The tag is the version: nothing in the kit records it, so CI
+# never commits to main. Run it by hand for a minor or major release; a major
+# changes the contract (CONTRACT.md), so it must raise DK_API. "[skip release]"
+# in a commit message pushes without one. Apps move by bumping their pin
+# (github:SeligLabs/deploykit#vX.Y.Z).
+
 name: CI
 on:
   push:
     branches: [main]
   pull_request:
+  workflow_dispatch:
+    inputs:
+      bump:
+        description: Which part of the version to advance.
+        type: choice
+        options: [patch, minor, major]
+        default: patch
+
+permissions:
+  contents: read
+
+# A newer push to the same pull request makes its run moot. Pushes to main
+# are never cancelled, and queue, so two can't claim the same version.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
   test:
@@ -26,6 +53,56 @@ jobs:
           go test ./...
       - name: shellcheck
         if: runner.os == 'Linux'
-        run: shellcheck -x -S warning deploykit.sh lib/*.sh stages/*.sh drivers/*.sh bin/*.sh bin/deploykit scripts/*.sh test/run.sh test/stubs/*
+        run: shellcheck -x -S warning deploykit.sh lib/*.sh stages/*.sh drivers/*.sh bin/*.sh bin/deploykit test/run.sh test/stubs/*
       - name: Scenarios
         run: bash test/run.sh
+
+  release:
+    name: Tag & Release
+    needs: test
+    if: |
+      github.event_name != 'pull_request'
+      && github.ref == 'refs/heads/main'
+      && !contains(github.event.head_commit.message, '[skip release]')
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+
+      # The next patch after the newest vX.Y.Z tag (or BUMP's part).
+      - name: Resolve Version
+        id: version
+        uses: SeligLabs/actionKit/next-version@v1
+        with:
+          BUMP: ${{ inputs.bump || 'patch' }}
+
+      # A major release changes the contract (CONTRACT.md): it must raise
+      # DK_API in deploykit.sh, and its notes say how an app moves.
+      - name: A major raises DK_API
+        if: inputs.bump == 'major'
+        env:
+          PREVIOUS: ${{ steps.version.outputs.PREVIOUS }}
+        run: |
+          now="$(sed -n 's/^DK_API=//p' deploykit.sh)"
+          before="$(git show "$PREVIOUS:deploykit.sh" | sed -n 's/^DK_API=//p')"
+          if [[ "$now" == "$before" ]]; then
+            echo "::error::A major release changes the contract: raise DK_API in deploykit.sh (now $now)."
+            exit 1
+          fi
+
+      - name: Tag & Release
+        uses: SeligLabs/actionKit/tag-release@v1
+        with:
+          TAG: ${{ steps.version.outputs.TAG }}
+          PREVIOUS_TAG: ${{ steps.version.outputs.PREVIOUS }}
+          ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
+          PROJECT_DESCRIPTION: >-
+            deploykit, the shared deploy engine SeligLabs apps pin by tag
+            (stages, drivers, the deploy UI, the AWS session); readers are the
+            apps' maintainers and want to know what changed for a deploy,
+            anything an app must change, and whether CONTRACT.md (the API an
+            app relies on) changed

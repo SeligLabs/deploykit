@@ -17,7 +17,11 @@ case "${1:-}" in
   publish-site) shift; exec bash "$DK_ROOT/bin/publish-site.sh" "$@" ;;
   android-keystore) shift; exec bash "$DK_ROOT/bin/android-keystore.sh" "$@" ;;
   tui-build) exec bash "$DK_ROOT/tui/build.sh" ;;
-  version) sed -n 's/^[[:space:]]*"version":[[:space:]]*"\([^"]*\)".*/deploykit \1, API 1/p' "$DK_ROOT/package.json" | head -n 1 ;;
+  version)
+    # shellcheck source=../lib/version.sh
+    source "$DK_ROOT/lib/version.sh"
+    echo "deploykit $(dk_kit_version "$DK_ROOT" "$(git rev-parse --show-toplevel 2>/dev/null || pwd)"), API $(sed -n 's/^DK_API=//p' "$DK_ROOT/deploykit.sh")"
+    ;;
   *)
     sed -n '2,10p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//' >&2
     exit 2
