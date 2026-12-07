@@ -149,7 +149,7 @@ Steps: `Check Prepare Build Verify Gate Upload`, with `Tests` before `Build` whe
 - `build` makes `--artifact`.
 - `upload ipa:|aab:|pkg:<artifact> changelog_file:<file>`.
 
-Lanes read their settings from `ENV` (the kit exports them), get no stdin, and run with `FASTLANE_SKIP_UPDATE_CHECK=1`.
+Lanes read their settings from `ENV` (the kit exports them), get no stdin, and run with `FASTLANE_SKIP_UPDATE_CHECK=1` and `FASTLANE_XCODEBUILD_SETTINGS_TIMEOUT=30` (`_RETRIES=3`), so a busy machine has time for `xcodebuild -showBuildSettings`; either may be set to override.
 
 **What the kit verifies:**
 - **ios and tvos:** the platform (`iphoneos` or `appletvos`), the bundle id, the version and build, `--embeds`, the watch app (`--watch`) and `--extensions`.

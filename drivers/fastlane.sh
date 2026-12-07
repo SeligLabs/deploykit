@@ -153,8 +153,15 @@ dk_fastlane_run() {
     dk_settings_export $(dk_fastlane_names "$id")
     [[ -z "$gemfile" ]] || export BUNDLE_GEMFILE="$ROOT/$gemfile"
     cd "$dir" || exit 1
+    # xcodebuild -showBuildSettings, which build_app runs first, gets 3
+    # seconds by default (doubling over 4 tries, 45 in all); while the
+    # deploy's other builds load the machine it takes longer, and the lane
+    # fails. 30 seconds, doubling over 3 tries; set either to override.
     # shellcheck disable=SC2046 # --env is a list of VAR=value words
-    env FASTLANE_SKIP_UPDATE_CHECK=1 FASTLANE_HIDE_CHANGELOG=1 $(dk_t "$id" env) \
+    env FASTLANE_SKIP_UPDATE_CHECK=1 FASTLANE_HIDE_CHANGELOG=1 \
+      FASTLANE_XCODEBUILD_SETTINGS_TIMEOUT="${FASTLANE_XCODEBUILD_SETTINGS_TIMEOUT:-30}" \
+      FASTLANE_XCODEBUILD_SETTINGS_RETRIES="${FASTLANE_XCODEBUILD_SETTINGS_RETRIES:-3}" \
+      $(dk_t "$id" env) \
       bundle exec fastlane "$(dk_fastlane_platform "$id")" "$lane" "$@" </dev/null
   )
 }
