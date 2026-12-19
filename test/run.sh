@@ -172,6 +172,71 @@ case_no_skips() {
   expect_no_out "Lint skipped"
 }
 
+# bin/engine.sh: starts the engine the active Docker context names, and
+# nothing else. Stub docker and orb on a PATH of this case's own; the engine
+# is "up" while $state/up exists.
+case_engine() {
+  # No deploy here, so nothing for a failure to print.
+  OUT=""
+  local bin="$SCRATCH/engine-bin" state="$SCRATCH/engine-state" base="/usr/bin:/bin"
+  rm -rf "$bin" "$state"
+  mkdir -p "$bin" "$state"
+  cat >"$bin/docker" <<'STUB'
+#!/bin/bash
+case "$1 ${2:-}" in
+  "info "*) [[ -f "$ENGINE_STATE/up" ]] ;;
+  "context show") echo "${STUB_CONTEXT:-orbstack}" ;;
+  "desktop version") [[ -n "${STUB_DESKTOP:-}" ]] ;;
+  "desktop start")
+    echo "desktop start $3" >>"$ENGINE_STATE/log"
+    [[ -n "${STUB_NEVER_UP:-}" ]] || touch "$ENGINE_STATE/up"
+    ;;
+  *) exit 1 ;;
+esac
+STUB
+  cat >"$bin/orb" <<'STUB'
+#!/bin/bash
+echo "orb $*" >>"$ENGINE_STATE/log"
+[[ "$1" != start || -n "${STUB_NEVER_UP:-}" ]] || touch "$ENGINE_STATE/up"
+STUB
+  chmod +x "$bin/docker" "$bin/orb"
+  # engine <want rc> <label> [VAR=value ...]: one run, from a stopped engine
+  # unless UP=1, with a fresh log.
+  engine() {
+    local want=$1 label=$2 rc
+    shift 2
+    rm -f "$state/up" "$state/log"
+    [[ "${UP:-}" == 1 ]] && touch "$state/up"
+    env -i HOME="$HOME" PATH="$bin:${BASE:-$base}" ENGINE_STATE="$state" ENGINE_PROBE_SECONDS=2 ENGINE_START_SECONDS=3 "$@" \
+      "$BASH" "$KIT/bin/engine.sh" ensure >/dev/null 2>&1
+    rc=$?
+    [[ "$rc" == "$want" ]] || fail "$label: exit $rc, want $want"
+  }
+  started() { [[ -f "$state/log" ]] && grep -q -- "$1" "$state/log"; }
+
+  UP=1 engine 0 "already up"
+  started . && fail "already up: started something"
+  engine 0 "orbstack, stopped"
+  started "orb start" || fail "orbstack: orb start wasn't run"
+  engine 0 "desktop-linux, stopped" STUB_CONTEXT=desktop-linux STUB_DESKTOP=1
+  started "desktop start --detach" || fail "desktop-linux: docker desktop start wasn't run"
+  started "orb" && fail "desktop-linux: started OrbStack too"
+  engine 1 "desktop-linux without Docker Desktop" STUB_CONTEXT=desktop-linux
+  started . && fail "desktop-linux without Docker Desktop: started something"
+  engine 1 "another context" STUB_CONTEXT=colima
+  started . && fail "another context: started something"
+  engine 1 "DOCKER_HOST set" DOCKER_HOST=unix:///tmp/x.sock
+  started . && fail "DOCKER_HOST set: started something"
+  engine 1 "GitHub Actions" GITHUB_ACTIONS=true
+  started . && fail "GitHub Actions: started something"
+  engine 1 "ENGINE_START=0" ENGINE_START=0
+  started . && fail "ENGINE_START=0: started something"
+  engine 1 "never answers" STUB_NEVER_UP=1
+  # The stubs alone: a CI runner has its own docker in /usr/bin.
+  rm "$bin/docker"
+  BASE=/nonexistent engine 2 "no docker command"
+}
+
 case_cancel() {
   fresh cancel
   local head
@@ -646,7 +711,7 @@ case_usage() {
   expect_out "mobile[:ios|android]"
 }
 
-SCENARIOS=(full outputs_ready failed_lint skipped_check no_skips cancel target_fails unticked_group group_command gradle_busy
+SCENARIOS=(full outputs_ready failed_lint skipped_check no_skips engine cancel target_fails unticked_group group_command gradle_busy
   sites_only first_deploy_target_command infra net_plan net_apply net_apply_other net_apply_errored net_other_failure reuse already_uploaded watch_missing watch_version xctest_fails
   no_simulators tv_leanback bump publish_site outputs_live outputs_stale_only store_without_outputs env_sync sso_margin settings parameters xcode_node demo usage)
 [[ $# -gt 0 ]] && SCENARIOS=("$@")
