@@ -81,12 +81,19 @@ jobs:
           BUMP: ${{ inputs.bump || 'patch' }}
 
       # A major release changes the contract (CONTRACT.md): it must raise
-      # DK_API in deploykit.sh, and its notes say how an app moves.
+      # DK_API in deploykit.sh, and its notes say how an app moves. Except
+      # 0.x to 1.0.0, semver's first stable release: it declares the
+      # contract stable without changing it, so DK_API stays and an app
+      # moves by its pin alone.
       - name: A major raises DK_API
         if: inputs.bump == 'major'
         env:
           PREVIOUS: ${{ steps.version.outputs.PREVIOUS }}
         run: |
+          if [[ "$PREVIOUS" == v0.* ]]; then
+            echo "First stable release from $PREVIOUS: DK_API stays."
+            exit 0
+          fi
           now="$(sed -n 's/^DK_API=//p' deploykit.sh)"
           before="$(git show "$PREVIOUS:deploykit.sh" | sed -n 's/^DK_API=//p')"
           if [[ "$now" == "$before" ]]; then

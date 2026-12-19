@@ -4,6 +4,8 @@ Semver. A change to anything in CONTRACT.md is a major (API) change: `DK_API` go
 
 **From v0.0.12, each release's notes are on its GitHub release** (github.com/SeligLabs/deploykit/releases), which CI writes when it tags: every push to main that passes the checks is the next patch, and a minor or major is `gh workflow run CI -f bump=minor` (README.md). This file keeps the releases before that.
 
+**1.0.0 is the first stable release:** the contract of 0.0.14 unchanged, `DK_API` still 1, so an app moves by its pin alone. From here semver holds as written: a change to CONTRACT.md is the next major.
+
 ## 0.0.12
 
 - **Released by CI, like the other kits:** every push to main that passes is tagged with the next patch and gets a GitHub release; `scripts/release.sh` is gone. The version is the tag alone (package.json's stays 0.0.0): `deploykit version` and the API-mismatch message show the tag the app pins, or `git describe` for a working copy (`DEPLOYKIT_DEV`). No change for an app.
