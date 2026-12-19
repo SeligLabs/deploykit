@@ -648,7 +648,7 @@ dk_run_all() {
     summary+=" $(dk_t "$id" name): $(dk_lane_result "$id")."
   done
   [[ "$(dk_c release yes)" == no ]] || summary+=" Release: $RELEASE_RESULT."
-  finish "Deployed $VERSION ($BUILD)${STAGE:+ to $STAGE}.$summary" 32
+  finish "Deployed $VERSION ($BUILD)${STAGE:+ to $STAGE}.$(lint_skipped)$summary" 32
 }
 
 # dk_run_targets: yarn deploy <group>[:<target>], no version change.

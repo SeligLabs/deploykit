@@ -153,6 +153,25 @@ case_failed_lint() {
   no_leftovers
 }
 
+# A check that exits 77 is skipped, not failed, and named at the end.
+case_skipped_check() {
+  fresh skipped
+  STUB_LINT_SKIP=go-types deploy "$ALL"
+  expect_rc 0
+  expect_out "skipped: go-types. Logs:"
+  expect_out "Deployed 1.0.0 (11). Lint skipped: go-types."
+  no_leftovers
+}
+
+# Nothing skipped: the closing line says nothing about it.
+case_no_skips() {
+  fresh noskips
+  deploy "$ALL"
+  expect_rc 0
+  expect_out "All 3 checks passed."
+  expect_no_out "Lint skipped"
+}
+
 case_cancel() {
   fresh cancel
   local head
@@ -627,7 +646,7 @@ case_usage() {
   expect_out "mobile[:ios|android]"
 }
 
-SCENARIOS=(full outputs_ready failed_lint cancel target_fails unticked_group group_command gradle_busy
+SCENARIOS=(full outputs_ready failed_lint skipped_check no_skips cancel target_fails unticked_group group_command gradle_busy
   sites_only first_deploy_target_command infra net_plan net_apply net_apply_other net_apply_errored net_other_failure reuse already_uploaded watch_missing watch_version xctest_fails
   no_simulators tv_leanback bump publish_site outputs_live outputs_stale_only store_without_outputs env_sync sso_margin settings parameters xcode_node demo usage)
 [[ $# -gt 0 ]] && SCENARIOS=("$@")

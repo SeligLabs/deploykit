@@ -28,7 +28,9 @@
 #   ✓ <name> <m:ss>   passed
 #   ✗ <name> <m:ss>   failed
 #   – <name> <m:ss>   skipped (the check exited 77: a tool it needs, such
-#                     as Docker, isn't running here)
+#                     as a container engine, isn't running here)
+#
+# and then one closing line, naming the skipped checks.
 #
 # Runs on macOS's bash 3.2.
 
@@ -104,7 +106,7 @@ run_all() {
   fi
   mkdir -p "$logs"
 
-  local count=${#CHECKS[@]} i pid entry name t0 skipped=0
+  local count=${#CHECKS[@]} i pid entry name t0 skipped=0 skipped_names=""
   local -a running=() failed=() starts=() locks=()
   for ((i = 0; i < count; i++)); do locks[i]="$(field "${CHECKS[i]}" lock)"; done
 
@@ -163,6 +165,7 @@ run_all() {
       elif ((status == 77)); then
         echo "– $name $(mmss $(($(date +%s) - t0))) skipped"
         skipped=$((skipped + 1))
+        skipped_names+="$name, "
       else
         echo "✗ $name $(mmss $(($(date +%s) - t0)))"
         failed+=("$i")
@@ -187,10 +190,12 @@ run_all() {
       tail -n 40 "$logs/$name.log"
     done
     printf '\nFailed: %s\n' "${names% }" >&2
+    ((skipped == 0)) || printf 'Skipped: %s\n' "${skipped_names%, }" >&2
     return 1
   fi
   if ((skipped > 0)); then
-    echo "$((count - skipped)) of $count checks passed, $skipped skipped. Logs: $logs"
+    # Named: a skip is a check that ran nowhere, unless CI runs it.
+    echo "$((count - skipped)) of $count checks passed; skipped: ${skipped_names%, }. Logs: $logs"
   else
     echo "All $count checks passed. Logs: $logs"
   fi

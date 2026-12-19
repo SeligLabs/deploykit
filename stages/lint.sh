@@ -14,6 +14,16 @@ lint_checks() { DK_APP_ROOT="$ROOT" DK_CHECKS="$(dk_c checks scripts/checks.list
 
 lint_steps() { lint_checks list | tr '\n' ' '; }
 
+# lint_skipped: " Lint skipped: a, b." when this run's Lint skipped checks,
+# else nothing. The deploy's closing line carries it, so a check that ran
+# nowhere doesn't pass unseen.
+lint_skipped() {
+  local names
+  [[ -s "$WORK/lint-skipped" ]] || return 0
+  names="$(paste -sd, - <"$WORK/lint-skipped" | sed 's/,/, /g')"
+  printf ' Lint skipped: %s.' "$names"
+}
+
 # lint_timing <name> <event line>: a finished check's time, for the record.
 lint_timing() {
   local t="${2##* }"
@@ -26,6 +36,9 @@ lint_stage() {
   names=" $(lint_steps) "
   count="$(wc -w <<<"$names" | tr -d ' ')"
   progress_total "$count" "checks"
+  # The skipped checks' names, one a line, for the closing line
+  # (lint_skipped). A file: the loop below runs in a subshell.
+  : >"$WORK/lint-skipped"
   # dk_config lint_lock <name>: the checks build in a directory a lane builds
   # in too (a web export a target's --lock shares), so Lint holds that lock
   # for its whole run.
@@ -57,6 +70,7 @@ lint_stage() {
           ;;
         "– "*)
           step_mark "$name" s
+          echo "$name" >>"$WORK/lint-skipped"
           thread_end "lint-$name" s
           finished=$((finished + 1))
           progress_set "$finished"
