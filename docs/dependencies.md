@@ -25,3 +25,4 @@ Checks: (cd tui && test -z "$(gofmt -l .)" && go vet ./... && go test ./...) && 
 ## Log
 
 - 2026-11-27: routine (bubbles 2.2.2, `x/ansi` 0.11.10, current `ultraviolet` and `uniseg`); the committed build `tui/deploytui` (Go 1.27.3) removed; Bubble Tea 2.2.0 with `x/ansi` 0.12.0; README's snippets (the pin at v0.0.6, `webfactory/ssh-agent` v0.10.0).
+- 2026-12-20: routine; Bubble Tea 2.4.1 with `x/ansi` 0.12.1, `x/sys` 0.51.0, `go-runewidth` 0.0.33, current `ultraviolet`; Go 1.27.5.
