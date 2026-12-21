@@ -103,13 +103,29 @@ jobs:
         with:
           BUMP: ${{ steps.bump.outputs.BUMP }}
 
+      # Nothing to release when nothing but package.json differs from the
+      # previous release (whose own commit carries only its version): a
+      # rewritten or re-pushed commit, such as an amend with its marker,
+      # would otherwise release the same kit again under a new number.
+      - name: Anything to Release
+        id: changes
+        env:
+          PREVIOUS: ${{ steps.version.outputs.PREVIOUS }}
+        run: |
+          if [[ -n "$PREVIOUS" ]] && git diff --quiet "$PREVIOUS" HEAD -- . ':!package.json'; then
+            echo "::notice::Nothing has changed since $PREVIOUS: no release."
+            echo "RELEASE=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "RELEASE=true" >> "$GITHUB_OUTPUT"
+          fi
+
       # A major release changes the contract (CONTRACT.md): it must raise
       # DK_API in deploykit.sh, and its notes say how an app moves. Except
       # 0.x to 1.0.0, semver's first stable release: it declares the
       # contract stable without changing it, so DK_API stays and an app
       # moves by its pin alone.
       - name: A major raises DK_API
-        if: steps.bump.outputs.BUMP == 'major'
+        if: steps.changes.outputs.RELEASE == 'true' && steps.bump.outputs.BUMP == 'major'
         env:
           PREVIOUS: ${{ steps.version.outputs.PREVIOUS }}
         run: |
@@ -129,6 +145,7 @@ jobs:
       # never gets it, so CI still never commits to main. Tag & Release tags
       # the checked-out commit, which is now this one.
       - name: Release commit
+        if: steps.changes.outputs.RELEASE == 'true'
         env:
           TAG: ${{ steps.version.outputs.TAG }}
           VERSION: ${{ steps.version.outputs.VERSION }}
@@ -144,6 +161,7 @@ jobs:
           git commit -q -m "Release $TAG" -- package.json
 
       - name: Tag & Release
+        if: steps.changes.outputs.RELEASE == 'true'
         uses: SeligLabs/actionKit/tag-release@v1
         with:
           TAG: ${{ steps.version.outputs.TAG }}
