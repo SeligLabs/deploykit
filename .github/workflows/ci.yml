@@ -5,10 +5,10 @@
 # tag-release; summarised by Claude with ANTHROPIC_API_KEY, GitHub's own
 # otherwise). The tag is on a release commit of its own, the main commit that
 # passed with its version written into package.json; main keeps 0.0.0, so CI
-# never commits to main. "[release minor]" or "[release major]" in a pushed
-# commit's message makes that push a minor or major release instead (or run it
-# by hand with the bump); a major changes the contract (CONTRACT.md), so it
-# must raise DK_API. "[skip release]" in a commit message pushes without one. Apps move by bumping their pin
+# never commits to main. "[release minor]" or "[release major]" in the first
+# line of a pushed commit's message makes that push a minor or major release
+# instead (or run it by hand with the bump); a major changes the contract
+# (CONTRACT.md), so it must raise DK_API. "[skip release]" in a commit message pushes without one. Apps move by bumping their pin
 # (github:SeligLabs/deploykit#vX.Y.Z).
 
 name: CI
@@ -75,8 +75,10 @@ jobs:
         with:
           fetch-depth: 0
 
-      # A run by hand takes its input. A push is a patch, unless any of its
-      # commits says "[release minor]" or "[release major]" (the larger wins).
+      # A run by hand takes its input. A push is a patch, unless the first
+      # line of any of its commits says "[release minor]" or "[release major]"
+      # (the larger wins). Only the first line, so a body that mentions a
+      # marker can't release by accident.
       - name: Which Bump
         id: bump
         env:
@@ -84,7 +86,7 @@ jobs:
         run: |
           bump=${INPUT:-patch}
           if [[ -z "$INPUT" ]]; then
-            messages="$(jq -r '.commits[]?.message' "$GITHUB_EVENT_PATH")"
+            messages="$(jq -r '.commits[]?.message | split("\n")[0]' "$GITHUB_EVENT_PATH")"
             if grep -qF '[release major]' <<<"$messages"; then
               bump=major
             elif grep -qF '[release minor]' <<<"$messages"; then
