@@ -51,11 +51,11 @@ dk_site_mapkit_sign() {
   (umask 077 && mkdir -p "$WORK/parameters") || die "Couldn't make $WORK/parameters."
   raw="$WORK/parameters/mapkit-$id.$$"
   if ! dk_parameter_fetch "$DK_MK_PARAMETER" "$raw"; then
-    rm -Pf "$raw"
+    dk_erase "$raw"
     die "Target $id: couldn't read $DK_MK_PARAMETER (profile $(dk_c parameters_profile seliglabs), $(dk_c parameters_region us-east-1)) for its MapKit token: aws sso login --profile $(dk_c parameters_profile seliglabs)."
   fi
   node "$DK_ROOT/bin/mapkit-token.mjs" "$raw" "$team" "$DK_MK_ORIGIN" >"$out.$$" || rc=$?
-  rm -Pf "$raw"
+  dk_erase "$raw"
   if ((rc != 0)) || [[ ! -s "$out.$$" ]]; then
     rm -f "$out.$$"
     die "Target $id: couldn't sign its MapKit token from $DK_MK_PARAMETER (above)."
