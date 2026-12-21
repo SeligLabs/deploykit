@@ -115,6 +115,7 @@ build (check → prepare → build → verify)  ── gate ──  publish
 - `--immutable <dir>`: default `_next/static`, cached for a year.
 - `--early`: build beside Lint. By default the site builds after the gate.
 - `--lock <name>`: the build takes turns with whatever holds that lock (`lint_lock`, another target's build into the same directory).
+- `--mapkit-token "NAME=/parameter@https://origin"`: the build gets a MapKit JS token as `NAME`, over any value the env files hold. Each deploy signs it, good for a year, with the Apple key that Parameter Store holds as JSON `{keyId, key}` (read like `parameters`, with `parameters_profile` and `parameters_region`), for `APPLE_TEAM_ID` and that origin. Preflight signs it, so a missing key stops the run before Start. A rotated key reaches the site at its next deploy, and nobody signs a token by hand.
 
 Steps: `Gate Build Upload Invalidate`.
 
@@ -208,7 +209,7 @@ Paths are taken relative to the app's root, and `~` is expanded. Drivers declare
 | `APP_STORE_CONNECT_API_KEY_ID` | Apple targets | same | `APP_STORE_CONNECT_API_KEY_KEY_ID` | same |
 | `APP_STORE_CONNECT_API_KEY_ISSUER_ID` | Apple targets | same | same | same |
 | `APP_STORE_CONNECT_API_KEY_PATH` | Apple targets (default `~/.appstoreconnect/private_keys/AuthKey_<ID>.p8`) | `APP_STORE_CONNECT_API_KEY_KEY_PATH` | `APP_STORE_CONNECT_API_KEY_KEY_FILEPATH` | `APP_STORE_CONNECT_API_KEY_KEY_PATH` |
-| `APPLE_TEAM_ID` | Apple targets | same | — | same |
+| `APPLE_TEAM_ID` | Apple targets, and a site with `--mapkit-token` | same | — | same |
 | `PLAY_JSON_KEY_PATH` | Android targets | `GOOGLE_PLAY_JSON_KEY_PATH` | `PLAY_SERVICE_ACCOUNT_JSON` | — |
 | `ANDROID_UPLOAD_KEYSTORE_PATH`, `_KEYSTORE_PASSWORD`, `_KEY_ALIAS` (default `upload`), `_KEY_PASSWORD` | Android targets with `--upload-key settings` | same | `IRIS_UPLOAD_*` in `~/.gradle/gradle.properties` (`--upload-key none`) | — |
 

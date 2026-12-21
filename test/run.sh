@@ -452,6 +452,44 @@ dk_config parameters "APP_STORE_CONNECT_API_KEY_ID=/apple/asc#keyId APP_STORE_CO
     fail "a parameter file outlived the run"
 }
 
+case_mapkit_token() {
+  fresh mapkit
+  local store="$SCRATCH/parameters-mapkit"
+  mkdir -p "$store"
+  openssl ecparam -name prime256v1 -genkey -noout 2>/dev/null | openssl pkcs8 -topk8 -nocrypt -out "$SCRATCH/mapkit.p8"
+  jq -n --rawfile key "$SCRATCH/mapkit.p8" '{keyId: "MAPKEY1234", key: $key}' >"$store/_apple_team"
+  # The www build writes the token it was given; the team ID is a real one's shape.
+  # shellcheck disable=SC2016 # the fixture's build expands it
+  sed -i.bak -e 's#--build "mkdir -p apps/www/out \&\& echo www > apps/www/out/index.html"#--build "mkdir -p apps/www/out \&\& echo www > apps/www/out/index.html \&\& printf %s \\"\\$MAPKIT_JS_TOKEN\\" > apps/www/out/token" --mapkit-token "MAPKIT_JS_TOKEN=/apple/team@https://www.example.com"#' \
+    "$APP/scripts/deploy/deploy.sh"
+  grep -q -- '--mapkit-token' "$APP/scripts/deploy/deploy.sh" || fail "the fixture's www target didn't take --mapkit-token"
+  sed -i.bak 's/^APPLE_TEAM_ID=.*/APPLE_TEAM_ID=ABCDE12345/' "$APP/env/local.env"
+  rm -f "$APP/scripts/deploy/deploy.sh.bak" "$APP/env/local.env.bak"
+  git -C "$APP" commit -qam mapkit && git -C "$APP" push -q origin main
+  # A token an env file left behind loses to the one signed for the build.
+  MAPKIT_JS_TOKEN=stale STUB_PARAMETERS="$store" deploy "1\n" web:www
+  expect_rc 0
+  expect_log "ssm get-parameter --profile seliglabs --region us-east-1 --name /apple/team "
+  [[ -s "$APP/apps/www/out/token" ]] || fail "the build got no token"
+  node -e '
+    const { createPublicKey, verify } = require("node:crypto");
+    const fs = require("node:fs");
+    const [h, p, s] = fs.readFileSync(process.argv[1], "utf8").split(".");
+    const head = JSON.parse(Buffer.from(h, "base64url")), claims = JSON.parse(Buffer.from(p, "base64url"));
+    const ok = verify("sha256", Buffer.from(h + "." + p), { key: createPublicKey(fs.readFileSync(process.argv[2])), dsaEncoding: "ieee-p1363" }, Buffer.from(s, "base64url"));
+    const year = claims.exp - claims.iat === 365 * 86400;
+    if (!ok || head.alg !== "ES256" || head.kid !== "MAPKEY1234" || claims.iss !== "ABCDE12345" || claims.origin !== "https://www.example.com" || !year) process.exit(1);
+  ' "$APP/apps/www/out/token" "$SCRATCH/mapkit.p8" || fail "the token isn't signed by the stored key for the team and origin: $(cat "$APP/apps/www/out/token")"
+  [[ -z "$(find "$SCRATCH" -path '*/parameters/*' -name 'mapkit-*' 2>/dev/null)" ]] || fail "the key outlived the run"
+  # No key in Parameter Store: Preflight stops, nothing published.
+  rm "$store/_apple_team"
+  : >"$SCRATCH/stub.log"
+  STUB_PARAMETERS="$store" deploy "1\n" web:www
+  expect_rc 1
+  expect_out "couldn't read /apple/team"
+  expect_no_log "s3 sync"
+}
+
 case_xcode_node() {
   ios_ready xcode-node
   # The app's git-ignored Xcode env file pins a Node that's gone.
@@ -713,7 +751,7 @@ case_usage() {
 
 SCENARIOS=(full outputs_ready failed_lint skipped_check no_skips engine cancel target_fails unticked_group group_command gradle_busy
   sites_only first_deploy_target_command infra net_plan net_apply net_apply_other net_apply_errored net_other_failure reuse already_uploaded watch_missing watch_version xctest_fails
-  no_simulators tv_leanback bump publish_site outputs_live outputs_stale_only store_without_outputs env_sync sso_margin settings parameters xcode_node demo usage)
+  no_simulators tv_leanback bump publish_site outputs_live outputs_stale_only store_without_outputs env_sync sso_margin settings parameters mapkit_token xcode_node demo usage)
 [[ $# -gt 0 ]] && SCENARIOS=("$@")
 for s in "${SCENARIOS[@]}"; do
   CASE_OK=1
