@@ -140,7 +140,7 @@ dk_parameter_setting() {
     # No run (yarn deploy settings): check it's there, write nothing.
     raw="$(mktemp "${TMPDIR:-/tmp}/dk-parameter.XXXXXX")"
     if dk_parameter_fetch "$parameter" "$raw" && { [[ -z "$field" ]] || jq -e --arg f "$field" '.[$f] // empty' "$raw" >/dev/null 2>&1; }; then
-      rm -Pf "$raw"
+      dk_erase "$raw"
       if [[ "$name" == *_PATH ]]; then
         printf '(a file at deploy time)'
       elif [[ -z "$field" ]]; then
@@ -150,7 +150,7 @@ dk_parameter_setting() {
       fi
       return 0
     fi
-    rm -Pf "$raw"
+    dk_erase "$raw"
     return 1
   fi
   dir="$WORK/parameters"
@@ -158,7 +158,7 @@ dk_parameter_setting() {
   raw="$dir/$(printf '%s' "$parameter" | tr '/' '_')"
   if [[ ! -s "$raw" ]]; then
     if ! { dk_parameter_fetch "$parameter" "$raw.$$" && mv "$raw.$$" "$raw"; }; then
-      rm -Pf "$raw.$$"
+      dk_erase "$raw.$$"
       return 1
     fi
   fi
@@ -171,7 +171,7 @@ dk_parameter_setting() {
           if [[ -n "$field" ]]; then jq -j --arg f "$field" '.[$f] // empty' "$raw" >"$out.$$"; else cat "$raw" >"$out.$$"; fi
         ) && [[ -s "$out.$$" ]] && mv "$out.$$" "$out"
       }; then
-        rm -Pf "$out.$$"
+        dk_erase "$out.$$"
         return 1
       fi
     fi
@@ -189,14 +189,18 @@ dk_parameter_field_preview() {
   local raw value
   raw="$(mktemp "${TMPDIR:-/tmp}/dk-parameter.XXXXXX")"
   dk_parameter_fetch "$2" "$raw" && value="$(jq -j --arg f "$3" '.[$f] // empty' "$raw")"
-  rm -Pf "$raw"
+  dk_erase "$raw"
   printf '%s' "${value:-}"
 }
+
+# dk_erase <file>...: secret files, gone. BSD rm (macOS) overwrites them first
+# with -P; GNU rm has no -P, so plain removal there.
+dk_erase() { rm -Pf "$@" 2>/dev/null || rm -f "$@"; }
 
 # dk_parameters_erase: the run's parameter files, gone (dk_cleanup).
 dk_parameters_erase() {
   [[ -n "${WORK:-}" && -d "$WORK/parameters" ]] || return 0
-  rm -Pf "$WORK/parameters/"* 2>/dev/null
+  dk_erase "$WORK/parameters/"*
   rmdir "$WORK/parameters" 2>/dev/null
   return 0
 }
