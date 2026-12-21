@@ -2,6 +2,7 @@
 # deploykit's command, for an app's CI and its developers (`yarn deploykit ...`):
 #
 #   deploykit checks list|matrix|run <name>|run-all   the app's check list
+#   deploykit lambda-check [<api dir>]                the Go Lambdas build, and a comment edit changes no zip
 #   deploykit aws-session ensure|watch                the AWS SSO session
 #   deploykit publish-site --out <dir> --bucket <name> [...]   a built site to S3 + CloudFront (CI)
 #   deploykit android-keystore [<dir>]                 create the app's Android upload key, once
@@ -13,6 +14,7 @@ set -euo pipefail
 DK_ROOT="$(cd "$(dirname "$(readlink -f "${BASH_SOURCE[0]}" 2>/dev/null || echo "${BASH_SOURCE[0]}")")/.." && pwd)"
 case "${1:-}" in
   checks) shift; exec bash "$DK_ROOT/bin/checks.sh" "$@" ;;
+  lambda-check) shift; exec bash "$DK_ROOT/bin/lambda-check.sh" "$@" ;;
   aws-session) shift; exec bash "$DK_ROOT/bin/aws-session.sh" "$@" ;;
   publish-site) shift; exec bash "$DK_ROOT/bin/publish-site.sh" "$@" ;;
   android-keystore) shift; exec bash "$DK_ROOT/bin/android-keystore.sh" "$@" ;;
@@ -23,7 +25,7 @@ case "${1:-}" in
     echo "deploykit $(dk_kit_version "$DK_ROOT" "$(git rev-parse --show-toplevel 2>/dev/null || pwd)"), API $(sed -n 's/^DK_API=//p' "$DK_ROOT/deploykit.sh")"
     ;;
   *)
-    sed -n '2,10p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//' >&2
+    sed -n '2,11p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//' >&2
     exit 2
     ;;
 esac

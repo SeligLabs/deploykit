@@ -40,6 +40,11 @@ set -euo pipefail
 # working directory.
 ROOT="${DK_APP_ROOT:-$(git rev-parse --show-toplevel 2>/dev/null || pwd)}"
 
+# The kit's own command on the checks' PATH, so a check can be one of its
+# (deploykit lambda-check) wherever the list runs: Lint, CI, by hand.
+PATH="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd):$PATH"
+export PATH
+
 # The app's list: one check per line, `name|lang|lock|command`; # comments
 # and blank lines are skipped. DK_CHECKS names the file (relative to the
 # app's root), else scripts/checks.list.

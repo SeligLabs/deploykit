@@ -66,6 +66,7 @@ In a terminal every run is under the deploy UI. Set `DEPLOY_TUI=0` for the plain
 | `release` | `yes` | `no`: no Release stage (push main, tag `v<version>+<build>`, GitHub release) |
 | `release_default`, `infra_default` | `on` | `off`: start unticked in the checklist |
 | `infra_dir` | none | Terraform's directory; without it there is no Infra |
+| `lambdas` | none | the Go API's directory (`api`): the API stage builds and packages its Lambdas into `<dir>/dist-deploy` (see Lambdas), unless the app defines `infra_build_hook` |
 | `infra_label` | `build the API, terraform plan + apply` | its checklist text |
 | `state_bucket` | none | the S3 backend bucket (`{slug}` is replaced), for `release_own_lock` and `state_bucket_ensure` |
 | `state_key` | `prod.tfstate` | the state object's key |
@@ -173,7 +174,7 @@ The engine calls each hook only when the app has defined it.
 | `reload_env_hook` | after the apply, at the gate | re-read env files, re-export copies |
 | `settings_source_hook <NAME>` | settings lookups | print a value (keychain, 1Password) |
 | `infra_preflight_hook` | Preflight, before the plan | `state_bucket_ensure` |
-| `infra_build_hook` | a thread, before the plan | build the API |
+| `infra_build_hook` | a thread, before the plan | build the API, instead of the kit's Lambda build (`lambdas`) |
 | `infra_secrets_hook` | inside the plan thread only | export `TF_VAR_*` (never seen by Lint) |
 | `infra_init_hook` | after `terraform init`, in `infra_dir` | `state_bucket_adopt` |
 | `infra_check_hook` | after the plan, before Start | stop on a plan you refuse (`dk_plan_json`) |
@@ -223,7 +224,21 @@ The check list (`dk_config checks`) has one check per line, `name|lang|lock|comm
 | `lock` | `*` runs alone; any other word makes checks sharing it take turns; `-` runs beside anything |
 | `command` | run by `bash -c` from the app's root; exit 77 means skipped |
 
-`deploykit checks list|matrix|run <name>|run-all` runs the list. The app's CI builds its verify matrix from `matrix` and runs `run <name>`; the deploy's Lint stage runs `run-all`.
+`deploykit checks list|matrix|run <name>|run-all` runs the list. The app's CI builds its verify matrix from `matrix` and runs `run <name>`; the deploy's Lint stage runs `run-all`. The kit's `bin` is on the checks' `PATH`, so a check can be one of its commands: `go-build|go|-|deploykit lambda-check`.
+
+## Lambdas
+
+With `dk_config lambdas <dir>`, the Go API in `<dir>` is laid out the same way in every app:
+
+| Path | What |
+| --- | --- |
+| `functions/<fn>/` | one Go main package per function |
+| `scripts/build.sh` | every function into `$DIST_DIR/<fn>/bootstrap` (and any file it reads beside it), printing `built: <fn>` or `FAILED: <fn>`; reproducible (`CGO_ENABLED=0`, `-trimpath -buildvcs=false -ldflags "-s -w -buildid="`), with nothing in the binary that changes from one deploy to the next (the version reaches a function as an environment variable) |
+| `scripts/package.sh` | each into `$DIST_DIR/<fn>/<fn>.zip`, printing `Packaged: <fn>` or `FAILED: <fn>`, the files' mtimes pinned and extra attributes dropped (`zip -X`) |
+
+`DIST_DIR` is `dist-deploy` for a deploy (the only folder Terraform reads: `filename` `<dir>/dist-deploy/<fn>/<fn>.zip`, `source_code_hash` its `filebase64sha256`), `dist` for the checks and `dist-local` for a dev server, so neither can wipe the zips mid-apply. Terraform redeploys a function exactly when its zip's hash changes.
+
+`deploykit lambda-check [<dir>]` (default `api`) is the check: everything builds into `dist`, no binary holds Go's build ID, and a second build, from a copy of the repository's files at another path with a comment appended to every Go file, gives the same SHA-256 for every bootstrap and zip. A new type in a shared package can still move the linker's layout in functions that don't use it (Go 1.27), so that, unlike a comment edit, may redeploy them.
 
 ## What the UI reads (between the kit's own parts; listed for completeness)
 

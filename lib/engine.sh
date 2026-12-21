@@ -272,6 +272,7 @@ dk_needs_aws() {
 dk_tools() {
   local id tools="git node yarn jq"
   { ((DO_INFRA)) || dk_outputs_needed; } && tools+=" terraform"
+  ((DO_INFRA)) && [[ -n "$(dk_c lambdas)" ]] && tools+=" go zip"
   dk_needs_aws && tools+=" aws"
   ((DO_RELEASE)) && tools+=" gh"
   for id in $(dk_targets_on); do tools+=" $(dk_driver "$id" tools) $(dk_t "$id" tools)"; done

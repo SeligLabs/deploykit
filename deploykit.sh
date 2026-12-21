@@ -41,6 +41,8 @@ source "$DK_ROOT/lib/site.sh"
 source "$DK_ROOT/lib/outputs.sh"
 # shellcheck source=lib/settings.sh
 source "$DK_ROOT/lib/settings.sh"
+# shellcheck source=lib/lambda.sh
+source "$DK_ROOT/lib/lambda.sh"
 # shellcheck source=lib/targets.sh
 source "$DK_ROOT/lib/targets.sh"
 # shellcheck source=lib/engine.sh

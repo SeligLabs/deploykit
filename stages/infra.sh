@@ -1,5 +1,6 @@
 # shellcheck shell=bash disable=SC2034 # globals the engine reads
-# API and Infra: build the app's API (its infra_build_hook), plan and apply
+# API and Infra: build the app's API (its infra_build_hook, else the Go
+# Lambdas in dk_config lambdas: lib/lambda.sh), plan and apply
 # Terraform in dk_config infra_dir, and hand the outputs on (its
 # after_apply_hook, an env sync). The same steps as an app's CI plan and apply
 # jobs, without their reviewers: read the plan.
@@ -11,7 +12,8 @@
 # threads (lib/tracker.sh): their own logs and, under the deploy UI, pages.
 #
 # Hooks (all optional; CONTRACT.md):
-#   infra_build_hook     build the API's artifacts (in a thread)
+#   infra_build_hook     build the API's artifacts (in a thread), instead of
+#                        the kit's Lambda build
 #   infra_secrets_hook   export TF_VAR_* secrets; runs inside the plan's
 #                        thread only, so no Lint check ever sees them
 #   infra_init_hook      after terraform init (adopt a state bucket, ...)
@@ -155,10 +157,10 @@ state_bucket_adopt() {
 api_stage() {
   stage API
   step Build "Building the API"
-  if dk_has_hook infra_build_hook; then
-    thread_run api-build "API build" infra_build_hook || die "The API build failed."
+  if dk_infra_builds; then
+    thread_run api-build "API build" infra_build_run || die "The API build failed."
   else
-    echo "No API build (infra_build_hook)."
+    echo "No API build (infra_build_hook or dk_config lambdas)."
   fi
 }
 
@@ -270,8 +272,8 @@ plan_step() {
   step Plan "Build the API and plan the infrastructure"
   local t0
   t0=$(date +%s)
-  if dk_has_hook infra_build_hook; then
-    thread_run api-build "API build" infra_build_hook || die "The API build failed."
+  if dk_infra_builds; then
+    thread_run api-build "API build" infra_build_run || die "The API build failed."
   fi
   timing Preflight API $(($(date +%s) - t0))
   t0=$(date +%s)

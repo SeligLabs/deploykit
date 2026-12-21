@@ -742,6 +742,58 @@ case_env_sync() {
   expect_out "Terraform has no outputs yet"
 }
 
+# deploykit lambda-check over test/lambda (a Go API to lib/lambda.sh's
+# layout), as a check in a list: the kit's command is on the checks' PATH.
+lambda_check() {
+  local app="$SCRATCH/lambda-$1"
+  shift
+  rm -rf "$app"
+  cp -R "$KIT/test/lambda" "$app"
+  printf 'go-build|go|-|deploykit lambda-check\n' >"$app/checks.list"
+  (cd "$app" && git init -q -b main && git add -A && git -c user.email=t@t -c user.name=t commit -qm fixture)
+  (cd "$app" && env "$@" DK_APP_ROOT="$app" DK_CHECKS=checks.list TMPDIR="$SCRATCH" $TIMEOUT bash "$KIT/bin/checks.sh" run go-build) >"$SCRATCH/out.raw" 2>&1
+  RC=$?
+  OUT="$(cat "$SCRATCH/out.raw")"
+}
+
+case_lambda_check() {
+  lambda_check ok
+  expect_rc 0
+  expect_out "Stable: 4 files"
+}
+
+# Go's build ID left in: named, with the flag that drops it.
+case_lambda_check_buildid() {
+  lambda_check buildid FIXTURE_LDFLAGS="-s -w"
+  expect_rc 1
+  expect_out "hold Go's build ID"
+  expect_out "user-read user-update"
+}
+
+# A build that bakes in its checkout path: the copy's zip differs.
+case_lambda_check_unstable() {
+  lambda_check unstable FIXTURE_LEAK_PATH=1
+  expect_rc 1
+  expect_out "changed with only a comment edit"
+  expect_out "user-read/user-read.zip"
+  expect_no_out "user-update/user-update.zip"
+}
+
+# dk_config lambdas: the API stage builds and packages the Go Lambdas into
+# dist-deploy itself, with no infra_build_hook.
+case_infra_lambdas() {
+  fresh infra-lambdas
+  cp -R "$KIT/test/lambda/api" "$APP/api"
+  cat "$KIT/test/lambda/.gitignore" >>"$APP/.gitignore"
+  (cd "$APP" && git add -A && git -c user.email=t@t -c user.name=t commit -qm api && git push -q origin main)
+  FIXTURE_LAMBDAS=1 deploy "y\n" infra
+  expect_rc 0
+  expect_out "built: user-read"
+  expect_out "Packaged: user-update"
+  [[ -f "$APP/api/dist-deploy/user-read/user-read.zip" ]] || fail "no api/dist-deploy/user-read/user-read.zip"
+  expect_no_log "yarn workspace @fixture/api build"
+}
+
 case_usage() {
   fresh usage
   deploy "" nosuch
@@ -751,7 +803,7 @@ case_usage() {
 
 SCENARIOS=(full outputs_ready failed_lint skipped_check no_skips engine cancel target_fails unticked_group group_command gradle_busy
   sites_only first_deploy_target_command infra net_plan net_apply net_apply_other net_apply_errored net_other_failure reuse already_uploaded watch_missing watch_version xctest_fails
-  no_simulators tv_leanback bump publish_site outputs_live outputs_stale_only store_without_outputs env_sync sso_margin settings parameters mapkit_token xcode_node demo usage)
+  no_simulators tv_leanback bump publish_site lambda_check lambda_check_buildid lambda_check_unstable infra_lambdas outputs_live outputs_stale_only store_without_outputs env_sync sso_margin settings parameters mapkit_token xcode_node demo usage)
 [[ $# -gt 0 ]] && SCENARIOS=("$@")
 for s in "${SCENARIOS[@]}"; do
   CASE_OK=1

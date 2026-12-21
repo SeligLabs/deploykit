@@ -44,6 +44,11 @@ dk_alias PLAY_JSON_KEY_PATH PLAY_SERVICE_ACCOUNT_JSON
 
 # Hooks, as an app has them.
 infra_build_hook() { yarn workspace @fixture/api build; }
+# The kit's own Lambda build instead (test/run.sh's infra_lambdas).
+if [[ -n "${FIXTURE_LAMBDAS:-}" ]]; then
+  dk_config lambdas api
+  unset -f infra_build_hook
+fi
 infra_secrets_hook() { export TF_VAR_push_key=secret-value; }
 after_apply_hook() { echo "synced"; }
 ios_before_build() { echo "ios_before_build ran"; }
