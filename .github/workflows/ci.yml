@@ -3,10 +3,12 @@
 # Every push to main that passes cuts the next patch (v0.0.11 -> v0.0.12): a
 # tag and a GitHub release whose notes are what changed (SeligLabs/actionKit's
 # tag-release; summarised by Claude with ANTHROPIC_API_KEY, GitHub's own
-# otherwise). The tag is the version: nothing in the kit records it, so CI
-# never commits to main. Run it by hand for a minor or major release; a major
-# changes the contract (CONTRACT.md), so it must raise DK_API. "[skip release]"
-# in a commit message pushes without one. Apps move by bumping their pin
+# otherwise). The tag is on a release commit of its own, the main commit that
+# passed with its version written into package.json; main keeps 0.0.0, so CI
+# never commits to main. "[release minor]" or "[release major]" in a pushed
+# commit's message makes that push a minor or major release instead (or run it
+# by hand with the bump); a major changes the contract (CONTRACT.md), so it
+# must raise DK_API. "[skip release]" in a commit message pushes without one. Apps move by bumping their pin
 # (github:SeligLabs/deploykit#vX.Y.Z).
 
 name: CI
@@ -73,12 +75,31 @@ jobs:
         with:
           fetch-depth: 0
 
-      # The next patch after the newest vX.Y.Z tag (or BUMP's part).
+      # A run by hand takes its input. A push is a patch, unless any of its
+      # commits says "[release minor]" or "[release major]" (the larger wins).
+      - name: Which Bump
+        id: bump
+        env:
+          INPUT: ${{ inputs.bump }}
+        run: |
+          bump=${INPUT:-patch}
+          if [[ -z "$INPUT" ]]; then
+            messages="$(jq -r '.commits[]?.message' "$GITHUB_EVENT_PATH")"
+            if grep -qF '[release major]' <<<"$messages"; then
+              bump=major
+            elif grep -qF '[release minor]' <<<"$messages"; then
+              bump=minor
+            fi
+          fi
+          echo "Releasing a $bump."
+          echo "BUMP=$bump" >> "$GITHUB_OUTPUT"
+
+      # The next version after the newest vX.Y.Z tag, advanced by that bump.
       - name: Resolve Version
         id: version
         uses: SeligLabs/actionKit/next-version@v1
         with:
-          BUMP: ${{ inputs.bump || 'patch' }}
+          BUMP: ${{ steps.bump.outputs.BUMP }}
 
       # A major release changes the contract (CONTRACT.md): it must raise
       # DK_API in deploykit.sh, and its notes say how an app moves. Except
@@ -86,7 +107,7 @@ jobs:
       # contract stable without changing it, so DK_API stays and an app
       # moves by its pin alone.
       - name: A major raises DK_API
-        if: inputs.bump == 'major'
+        if: steps.bump.outputs.BUMP == 'major'
         env:
           PREVIOUS: ${{ steps.version.outputs.PREVIOUS }}
         run: |
@@ -100,6 +121,25 @@ jobs:
             echo "::error::A major release changes the contract: raise DK_API in deploykit.sh (now $now)."
             exit 1
           fi
+
+      # The release's package.json carries its version, in a commit made for
+      # the tag alone: its parent is the main commit that passed, and main
+      # never gets it, so CI still never commits to main. Tag & Release tags
+      # the checked-out commit, which is now this one.
+      - name: Release commit
+        env:
+          TAG: ${{ steps.version.outputs.TAG }}
+          VERSION: ${{ steps.version.outputs.VERSION }}
+        run: |
+          node -e '
+            const fs = require("fs");
+            const pkg = JSON.parse(fs.readFileSync("package.json", "utf8"));
+            pkg.version = process.env.VERSION;
+            fs.writeFileSync("package.json", JSON.stringify(pkg, null, 2) + "\n");
+          '
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git commit -q -m "Release $TAG" -- package.json
 
       - name: Tag & Release
         uses: SeligLabs/actionKit/tag-release@v1
