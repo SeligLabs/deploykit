@@ -6,7 +6,7 @@
 # otherwise). The tag is on a release commit of its own, the main commit that
 # passed with its version written into package.json; main keeps 0.0.0, so CI
 # never commits to main. "[release minor]" or "[release major]" in the first
-# line of a pushed commit's message makes that push a minor or major release
+# line of any commit since the last release makes it a minor or major release
 # instead (or run it by hand with the bump); a major changes the contract
 # (CONTRACT.md), so it must raise DK_API. "[skip release]" in a commit message pushes without one. Apps move by bumping their pin
 # (github:SeligLabs/deploykit#vX.Y.Z).
@@ -21,8 +21,8 @@ on:
       bump:
         description: Which part of the version to advance.
         type: choice
-        options: [patch, minor, major]
-        default: patch
+        options: [auto, patch, minor, major]
+        default: auto
 
 permissions:
   contents: read
@@ -75,33 +75,14 @@ jobs:
         with:
           fetch-depth: 0
 
-      # A run by hand takes its input. A push is a patch, unless the first
-      # line of any of its commits says "[release minor]" or "[release major]"
-      # (the larger wins). Only the first line, so a body that mentions a
-      # marker can't release by accident.
-      - name: Which Bump
-        id: bump
-        env:
-          INPUT: ${{ inputs.bump }}
-        run: |
-          bump=${INPUT:-patch}
-          if [[ -z "$INPUT" ]]; then
-            messages="$(jq -r '.commits[]?.message | split("\n")[0]' "$GITHUB_EVENT_PATH")"
-            if grep -qF '[release major]' <<<"$messages"; then
-              bump=major
-            elif grep -qF '[release minor]' <<<"$messages"; then
-              bump=minor
-            fi
-          fi
-          echo "Releasing a $bump."
-          echo "BUMP=$bump" >> "$GITHUB_OUTPUT"
-
-      # The next version after the newest vX.Y.Z tag, advanced by that bump.
+      # The next version after the newest vX.Y.Z tag, advanced by the bump
+      # chosen by hand or, with auto, the one the commit titles since then ask
+      # for (actionKit's release-bump).
       - name: Resolve Version
         id: version
         uses: SeligLabs/actionKit/next-version@v1
         with:
-          BUMP: ${{ steps.bump.outputs.BUMP }}
+          BUMP: ${{ inputs.bump || 'auto' }}
 
       # Nothing to release when nothing but package.json differs from the
       # previous release (whose own commit carries only its version): a
@@ -125,7 +106,7 @@ jobs:
       # contract stable without changing it, so DK_API stays and an app
       # moves by its pin alone.
       - name: A major raises DK_API
-        if: steps.changes.outputs.RELEASE == 'true' && steps.bump.outputs.BUMP == 'major'
+        if: steps.changes.outputs.RELEASE == 'true' && steps.version.outputs.BUMP == 'major'
         env:
           PREVIOUS: ${{ steps.version.outputs.PREVIOUS }}
         run: |
