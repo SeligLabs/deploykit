@@ -1,7 +1,6 @@
 # shellcheck shell=bash
 # The kit's version is its git tag: CI tags every release (.github/workflows/
-# ci.yml) on a release commit of its own, the main commit that passed with its
-# version written into package.json. main keeps package.json at 0.0.0.
+# ci.yml) on the commit that writes its version into package.json on main.
 #
 # dk_kit_version <kit dir> <app root>: the installed release, from the version
 # in its package.json (apps pin the major, "...deploykit#v1", which doesn't say
@@ -25,8 +24,8 @@ dk_kit_version() {
 }
 
 # dk_kit_describe <kit dir>: git describe's "vX.Y.Z-N-gabc1234[-dirty]" for a
-# working copy. A release's tag isn't on main, only its parent is, so git
-# describe alone would name an older release: this takes the newest tag whose
+# working copy. Up to v1.2.1 a release's tag wasn't on main, only its parent
+# was, so git describe alone would name an older release: this takes the newest tag whose
 # commit, or whose release commit's parent, HEAD contains, and counts from
 # there ("vX.Y.Z" alone when HEAD is that commit).
 dk_kit_describe() {
