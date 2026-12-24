@@ -205,8 +205,11 @@ infra_init() {
   # dk_config tf_init_args, expanded here (in the plan's thread, after the
   # secrets): a partial S3 backend's -backend-config=key=$STAGE.tfstate.
   eval "args=($(dk_c tf_init_args))"
+  # The modules first: a module pinned to a major (?ref=v1) moves with each
+  # release, and init alone keeps the copy it already has.
   # Tried again after a network error (lib/net.sh); stdout's chatter
   # hidden, errors shown.
+  dk_net_retry terraform get -update >/dev/null
   dk_net_retry terraform init -input=false ${args[@]+"${args[@]}"} >/dev/null
   dk_hook infra_init_hook
   cd "$ROOT"

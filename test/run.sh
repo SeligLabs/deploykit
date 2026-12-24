@@ -320,6 +320,9 @@ case_infra() {
   expect_log "yarn workspace @fixture/api build"
   # dk_config tf_init_args and tf_plan_args, with the stage expanded.
   expect_log "terraform init -input=false -reconfigure -backend-config=key=prod.tfstate"
+  # Modules pinned to a major are fetched again before it.
+  expect_log "terraform get -update"
+  (($(line_of 'terraform get -update' "$SCRATCH/stub.log") < $(line_of 'terraform init -input=false' "$SCRATCH/stub.log"))) || fail "init came before the modules were fetched"
   expect_log "terraform plan .*-var=stage=prod"
 }
 

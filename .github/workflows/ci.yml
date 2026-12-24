@@ -8,8 +8,10 @@
 # never commits to main. "[release minor]" or "[release major]" in the first
 # line of any commit since the last release makes it a minor or major release
 # instead (or run it by hand with the bump); a major changes the contract
-# (CONTRACT.md), so it must raise DK_API. "[skip release]" in a commit message pushes without one. Apps move by bumping their pin
-# (github:SeligLabs/deploykit#vX.Y.Z).
+# (CONTRACT.md), so it must raise DK_API. "[skip release]" in a commit message pushes without one. Each
+# release moves the major tag (v1), which the apps pin
+# (github:SeligLabs/deploykit#v1); an app's yarn.lock holds the exact commit
+# until "yarn up -R @seliglabs/deploykit".
 
 name: CI
 on:
@@ -147,9 +149,10 @@ jobs:
         with:
           TAG: ${{ steps.version.outputs.TAG }}
           PREVIOUS_TAG: ${{ steps.version.outputs.PREVIOUS }}
+          MAJOR_TAG: "true"
           ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
           PROJECT_DESCRIPTION: >-
-            deploykit, the shared deploy engine SeligLabs apps pin by tag
+            deploykit, the shared deploy engine SeligLabs apps pin by major
             (stages, drivers, the deploy UI, the AWS session); readers are the
             apps' maintainers and want to know what changed for a deploy,
             anything an app must change, and whether CONTRACT.md (the API an

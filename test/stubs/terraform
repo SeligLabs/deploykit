@@ -13,7 +13,7 @@ if [[ " ${STUB_TF_NET:-} " == *" $1 "* && ! -f "$(dirname "$STUB_LOG")/tf-net-$1
   exit 1
 fi
 case "$1" in
-  init|import|force-unlock) exit 0 ;;
+  init|get|import|force-unlock) exit 0 ;;
   state) echo aws_lambda_function.a ;;
   plan) for a in "$@"; do [[ $a == -out=* ]] && echo plan >"${a#-out=}"; done
         echo 'aws_lambda_function.a: Refreshing state...'; exit "${STUB_PLAN_STATUS:-2}" ;;
