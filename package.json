@@ -1,6 +1,6 @@
 {
   "name": "@seliglabs/deploykit",
-  "version": "1.2.3",
+  "version": "1.3.0",
   "private": true,
   "description": "The shared deploy engine for SeligLabs apps: groups and targets, drivers, the deploy UI.",
   "license": "UNLICENSED",
