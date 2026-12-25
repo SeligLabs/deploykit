@@ -279,6 +279,7 @@ plan_step() {
     thread_run api-build "API build" infra_build_run || die "The API build failed."
   fi
   timing Preflight API $(($(date +%s) - t0))
+  lint_start
   t0=$(date +%s)
   aws_session_recheck
   # No state lock: a Cancel or a failed Lint stops the run, and a terraform

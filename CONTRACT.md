@@ -62,7 +62,7 @@ In a terminal every run is under the deploy UI. Set `DEPLOY_TUI=0` for the plain
 | `version_files` | `package.json` | what the bump writes and commits: besides package.json, a committed native project's `*.plist` (CFBundleShortVersionString, CFBundleVersion), `*.pbxproj` (MARKETING_VERSION, CURRENT_PROJECT_VERSION where they equal the current ones) and `build.gradle` (versionName, versionCode) |
 | `min_build` | `no` | `yes`: a bump asks whether it breaks older builds (`--breaking`), when API + Infra is ticked |
 | `checks` | `scripts/checks.list` | the check list (see Checks) |
-| `lint` | `yes` | `no`: no Lint stage |
+| `lint` | `yes` | `no`: no Lint stage. Lint runs beside the Terraform plan and the question, and gates the apply and every publish. A failure already in when the question would be asked stops the run there |
 | `release` | `yes` | `no`: no Release stage (push main, tag `v<version>+<build>`, GitHub release) |
 | `release_default`, `infra_default` | `on` | `off`: start unticked in the checklist |
 | `infra_dir` | none | Terraform's directory; without it there is no Infra |
@@ -224,7 +224,7 @@ The check list (`dk_config checks`) has one check per line, `name|lang|lock|comm
 | `lock` | `*` runs alone; any other word makes checks sharing it take turns; `-` runs beside anything |
 | `command` | run by `bash -c` from the app's root; exit 77 means skipped |
 
-`deploykit checks list|matrix|run <name>|run-all` runs the list. The app's CI builds its verify matrix from `matrix` and runs `run <name>`; the deploy's Lint stage runs `run-all`. The kit's `bin` is on the checks' `PATH`, so a check can be one of its commands: `go-build|go|-|deploykit lambda-check`.
+`deploykit checks list|matrix|run <name>|run-all` runs the list. The app's CI builds its verify matrix from `matrix` and runs `run <name>`; the deploy's Lint stage runs `run-all`. The deploy runs the checks beside the targets' builds and the Terraform plan, so a check must not write what either reads: a Terraform check needs its own `TF_DATA_DIR`, and a check that builds what a lane packages needs its own output folder (`lint_lock` covers a build, not the packaging after it). The kit's `bin` is on the checks' `PATH`, so a check can be one of its commands: `go-build|go|-|deploykit lambda-check`.
 
 ## Lambdas
 

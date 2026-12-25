@@ -3,7 +3,8 @@
 # STUB_TF_NET="<subcommand> ...": the first call of each fails as a dropped
 # connection does (STUB_TF_ERRORED=1: an apply's leaves errored.tfstate, as
 # when the state couldn't be saved). STUB_RESUME_OTHER=1: a plan saved as
-# *resume* changes a resource the first plan didn't.
+# *resume* changes a resource the first plan didn't. STUB_PLAN_SECONDS: how
+# long a plan takes.
 [[ "$1" == -chdir=* ]] && shift
 echo "terraform $* (TF_VAR_push_key=${TF_VAR_push_key:-})" >>"$STUB_LOG"
 if [[ " ${STUB_TF_NET:-} " == *" $1 "* && ! -f "$(dirname "$STUB_LOG")/tf-net-$1" ]]; then
@@ -16,6 +17,7 @@ case "$1" in
   init|get|import|force-unlock) exit 0 ;;
   state) echo aws_lambda_function.a ;;
   plan) for a in "$@"; do [[ $a == -out=* ]] && echo plan >"${a#-out=}"; done
+        sleep "${STUB_PLAN_SECONDS:-0}"; echo "PLAN end" >>"$STUB_LOG"
         echo 'aws_lambda_function.a: Refreshing state...'; exit "${STUB_PLAN_STATUS:-2}" ;;
   show) if [[ "$*" == *resume* && -n "${STUB_RESUME_OTHER:-}" ]]; then
           echo '{"resource_changes":[{"mode":"managed","address":"aws_s3_bucket.b","type":"aws_s3_bucket","change":{"actions":["delete"]}}]}'

@@ -88,6 +88,7 @@ plan_step() {
   }
   step Plan "Build the API and plan the infrastructure"
   thread_run api-build "API build" dk_demo_count 40 "functions built" "built: function-%d"
+  lint_start
   thread_run plan "Terraform plan" dk_demo_count 120 "resources refreshed" "aws_lambda_function.fn[%d]: Refreshing state..."
   INFRA_STATUS=2
   printf '%s\n' "0 24 0 0 20" "0 to create, 24 to update, 0 to replace, 0 to destroy (20 Lambda functions)" >"$WORK/tfplan-summary"
@@ -102,10 +103,9 @@ infra_apply_thread() {
   dk_nap 0.5
 }
 
-lint_stage() {
+lint_run() {
   local name done_checks=0
   local -a checks
-  stage Lint
   read -r -a checks <<<"$(lint_steps)"
   progress_total "${#checks[@]}" "checks"
   for name in ${checks[@]+"${checks[@]}"}; do

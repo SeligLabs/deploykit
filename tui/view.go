@@ -788,7 +788,11 @@ func (m *model) finishedLines(inner int) []string {
 			case l.Pending:
 				what, state = "not started", "s"
 			default:
-				what, state = "stopped at "+l.Step()+" · log "+m.rel(l.Log), "f"
+				what, state = "stopped · log "+m.rel(l.Log), "f"
+				// Lint's checks run side by side: it is at no one step.
+				if l.Step() != "" {
+					what = "stopped at " + l.Step() + " · log " + m.rel(l.Log)
+				}
 			}
 		} else {
 			what = map[string]string{"d": "done", "s": "skipped", "f": "failed", "r": "stopped here", "b": "stopped", "p": "not reached"}[state]

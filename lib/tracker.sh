@@ -460,14 +460,14 @@ finish() { put final "$1"; put final_style "$2"; draw; }
 # Threads: a piece of work with an output of its own (the API build, the
 # Terraform plan and apply, the web upload, each Lint check; a lane is one
 # too, in its own way). Its output goes to $WORK/threads/<key>.log and it is
-# registered in $S/threads/<key>/ (title, log, state, started, ended), where
+# registered in $WORK/status/threads/<key>/ (a lane's too: its $S is its own) (title, log, state, started, ended), where
 # the deploy UI finds it and gives it a page. The deploy's own output is then
 # a summary: each thread's start and end, and on a failure its last lines.
 # Without the UI its output also goes to the terminal, as before.
 
 # thread_begin <key> <title> <log>: register a thread as running.
 thread_begin() {
-  local d="$S/threads/$1"
+  local d="$WORK/status/threads/$1"
   mkdir -p "$d" "$(dirname "$3")"
   S=$d put title "$2"
   S=$d put log "$3"
@@ -477,7 +477,7 @@ thread_begin() {
 
 # thread_end <key> <state>: d done, f failed, s skipped.
 thread_end() {
-  local d="$S/threads/$1"
+  local d="$WORK/status/threads/$1"
   [[ -d "$d" ]] || return 0
   S=$d put ended "$(date +%s)"
   S=$d put state "$2"
@@ -487,7 +487,7 @@ thread_end() {
 # short (ctrl+c, a failure elsewhere): failed, so no page shows it running.
 threads_stop() {
   local d state
-  for d in "$S"/threads/*/; do
+  for d in "$WORK"/status/threads/*/; do
     [[ -d "$d" ]] || continue
     IFS= read -r state <"$d/state" 2>/dev/null || state=""
     [[ "$state" == r ]] && thread_end "$(basename "$d")" f
@@ -670,7 +670,8 @@ bg_start() {
     # passed Jest's timeout). The builds still take every core Lint leaves,
     # and wait at the upload gate anyway. (The subshell's own PID: bash 3.2,
     # macOS's, has no $BASHPID.)
-    renice -n 10 -p "$(exec sh -c 'echo $PPID')" >/dev/null 2>&1 || true
+    # Lint is a lane too, and the one that keeps its priority.
+    [[ "$name" == Lint ]] || renice -n 10 -p "$(exec sh -c 'echo $PPID')" >/dev/null 2>&1 || true
     # shellcheck disable=SC2030 # the lane's own S, on purpose
     S=$d TTY=0 TICKER="" LANE=$name
     trap 'timing_stage_end' EXIT
@@ -698,9 +699,10 @@ bg_running() {
 
 # bg_wait <stage>: called in that stage (stage <stage> first, which starts
 # from the lane's steps so far): wait for the lane, take over its steps, take
-# its row away, and with the end of its log, return its failure.
+# its row away, and with the end of its log, return its failure (quiet: the
+# caller has shown the log).
 bg_wait() {
-  local name=$1 d="$S/bg/$1" pid log started lanes rows rc=0 dur cur
+  local name=$1 quiet=${2:-} d="$S/bg/$1" pid log started lanes rows rc=0 dur cur
   getd "$d" pid pid; getd "$d" log log; getd "$d" started started
   log="${log#"$ROOT"/}"
   if kill -0 "$pid" 2>/dev/null; then
@@ -733,9 +735,9 @@ bg_wait() {
   if ((rc == 0)); then
     printf '  \e[32m✓\e[0m %s finished in the background, %s\n' "$name" "$dur"
   else
-    printf '  \e[31m✗\e[0m %s failed in the background after %s. The end of %s:\n' "$name" "$dur" "$log"
+    printf '  \e[31m✗\e[0m %s failed in the background after %s. %s:\n' "$name" "$dur" "$([[ -n "$quiet" ]] && echo "Its log" || echo "The end of") $log"
     getd "$d" log log
-    tail -n 30 "$log" 2>/dev/null | sed 's/^/  │ /' || true
+    [[ -n "$quiet" ]] || tail -n 30 "$log" 2>/dev/null | sed 's/^/  │ /' || true
   fi
   get rows rows
   pause_ticker

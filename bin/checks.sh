@@ -20,8 +20,9 @@
 # turns; - runs beside anything. A check starts as soon as it can, so one that waits
 # doesn't hold up those behind it, except *: nothing passes that. Every check
 # runs to the end, then run-all fails if any did, printing the end of each
-# failed log. A check must not write what a deploy's apply reads (the
-# Lambda zips Terraform deploys from), so the checks can run beside one.
+# failed log. A check must not write what a deploy's plan or apply reads (the
+# Lambda zips Terraform deploys from, its .terraform) or what a target's lane
+# is packaging, so the checks can run beside them.
 #
 # run-all prints one line per event, which the deploy Lint stage reads:
 #   ▶ <name>   started

@@ -11,9 +11,9 @@
 # The one run (yarn deploy): Preflight asks everything in one sitting (the
 # checklist, the version, then Start with the plan's summary and the store
 # note), commits the bump, starts every target's lane and plans. After Start
-# nothing is asked: Lint gates what leaves the machine (a failure takes the
-# bump back), Infra applies, the gate opens and each target publishes by
-# itself; one failing doesn't stop the others; Release needs them all.
+# nothing is asked: Lint, started beside the plan, gates what leaves the
+# machine (a failure takes the bump back), Infra applies, the gate opens and
+# each target publishes by itself; one failing doesn't stop the others; Release needs them all.
 #
 # In a terminal the deploy UI (tui/) owns the screen and asks the questions
 # (DEPLOY_TUI=0: the plain output with pinned rows). One deploy at a time per
@@ -329,7 +329,7 @@ deploy_summary() {
       echo "  Version    $VERSION ($BUILD), committed; not released, so it stays unpushed"
     fi
     ((BREAKING)) && echo "  Breaking   minBuild $BUILD: older builds must update from the apply on"
-    echo "  Lint       all $(wc -w <<<"$(lint_steps)" | tr -d ' ') CI checks first; a failure stops everything and takes the bump back"
+    ! lint_enabled || echo "  Lint       all $(wc -w <<<"$(lint_steps)" | tr -d ' ') CI checks ($(lint_state) so far); a failure stops everything and takes the bump back"
     if [[ -n "$(dk_c infra_dir)" ]]; then
       if ((!DO_INFRA)); then
         echo "  Infra      not selected"
@@ -611,16 +611,19 @@ dk_run_all() {
   version_read
   [[ -z "$BUMP_COMMIT" ]] || UNDO_BUMP=1
   # The builds need only the version and the deployed outputs: they run from
-  # here, beside the plan and then Lint, and wait at the gate.
+  # here, beside the plan and Lint, and wait at the gate.
   dk_start_lanes
+  # Lint starts in there, beside the Terraform plan; here when there is none.
   plan_step
+  lint_start
   ((DO_INFRA)) && dk_hook infra_check_hook
+  lint_check_early
   confirm_run "$(deploy_summary)" "$(dk_note_needed && echo 1 || echo 0)"
   UNDO_BUMP=0
 
   # Nothing leaves the machine until Lint passes: a failure stops the lanes
   # and takes the bump back.
-  [[ "$(dk_c lint yes)" == no ]] || lint_stage
+  ! lint_enabled || lint_stage
   if [[ -n "$(dk_c infra_dir)" ]]; then
     if ((DO_INFRA)); then
       stage Infra

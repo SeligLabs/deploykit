@@ -5,6 +5,10 @@
 # and prints the end of each failed log. Each check is a thread too
 # (lib/tracker.sh), from checks.sh's event lines, so the deploy UI gives
 # every check a page of its own.
+#
+# It runs in a background lane (lint_start), from Preflight on: beside the
+# Terraform plan and the question, so what is left of it after Start is less.
+# Nothing waits for its answer before the apply, which lint_stage gates.
 
 # Read by cleanup, which takes back this run's version bump.
 LINT_FAILED=0
@@ -30,8 +34,56 @@ lint_timing() {
   timing Lint "$1" $((10#${t%:*} * 60 + 10#${t#*:}))
 }
 
+# lint_enabled: this app has a Lint stage (dk_config lint).
+lint_enabled() { [[ "$(dk_c lint yes)" != no ]]; }
+
+# lint_start: Lint's lane, once. plan_step calls it after the API build, not
+# beside it: a check may build the same Go code (deploykit lambda-check).
+lint_start() {
+  lint_enabled || return 0
+  bg_started Lint && return 0
+  bg_start Lint "$WORK/threads/lint.log" lint_run
+}
+
+# lint_state: running, passed or failed.
+lint_state() {
+  if [[ -f "$S/bg/Lint/ok" ]]; then echo passed
+  elif [[ -n "$(bg_pids Lint)" ]]; then echo running
+  else echo failed
+  fi
+}
+
+# lint_check_early: a Lint that has already failed stops the run before the
+# question, not after it.
+lint_check_early() {
+  lint_enabled && [[ "$(lint_state)" == failed ]] || return 0
+  lint_stage
+}
+
+# lint_stage: wait for the lane, showing its checks as this stage's own, and
+# stop the run if any failed.
 lint_stage() {
+  local key value rc=0 log="$WORK/threads/lint.log"
   stage Lint
+  while [[ "$(lint_state)" == running ]]; do
+    for key in step_states n total label; do
+      getd "$S/bg/Lint" "$key" value
+      put "$key" "$value"
+    done
+    draw
+    sleep 1
+  done
+  # Its own output first: every check, and the end of each failed log.
+  cat "$log"
+  bg_wait Lint quiet || rc=$?
+  if ((rc != 0)); then
+    LINT_FAILED=1
+    die "Lint failed. Nothing was deployed."
+  fi
+}
+
+# lint_run: the checks, inside the lane.
+lint_run() {
   local names count status finished=0 line name lock
   names=" $(lint_steps) "
   count="$(wc -w <<<"$names" | tr -d ' ')"
@@ -90,8 +142,5 @@ lint_stage() {
   status=${PIPESTATUS[0]}
   set -e
   [[ -z "$lock" ]] || rmdir "$WORK/$lock.lock"
-  if ((status != 0)); then
-    LINT_FAILED=1
-    die "Lint failed. Nothing was deployed."
-  fi
+  return "$status"
 }

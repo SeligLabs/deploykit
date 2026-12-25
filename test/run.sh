@@ -153,6 +153,48 @@ case_failed_lint() {
   no_leftovers
 }
 
+# Lint runs beside the Terraform plan, after the API build, and is gated on
+# before the apply. Its checks' pages are where the UI looks for them.
+case_lint_beside_plan() {
+  fresh beside
+  STUB_PLAN_SECONDS=6 deploy "$ALL"
+  expect_rc 0
+  local log="$SCRATCH/stub.log"
+  (($(line_of '@fixture/api build' "$log") > 0 && $(line_of '@fixture/api build' "$log") < $(line_of 'LINT start' "$log"))) || fail "Lint didn't start after the API build"
+  (($(line_of 'LINT end' "$log") < $(line_of 'PLAN end' "$log"))) || fail "Lint waited for the plan"
+  expect_out "Lint       all 3 CI checks (passed so far)"
+  expect_out "All 3 checks passed."
+  no_leftovers
+}
+
+# A Lint that fails while the plan runs stops the run before the question.
+case_lint_fails_early() {
+  fresh early
+  local head
+  head="$(git -C "$APP" rev-parse HEAD)"
+  STUB_PLAN_SECONDS=6 STUB_LINT_FAIL=js-test deploy "$ALL"
+  expect_rc 1
+  expect_out "Lint failed. Nothing was deployed."
+  expect_out "Failed: js-test"
+  expect_no_out "Nothing is asked after this."
+  [[ "$(git -C "$APP" rev-parse HEAD)" == "$head" ]] || fail "the bump wasn't taken back"
+  expect_no_log "terraform apply"
+  no_leftovers
+}
+
+# Cancel while Lint is still running: its checks stop too.
+case_lint_cancel() {
+  fresh lintcancel
+  sed -i.bak 's/sleep 1; echo "LINT end"/sleep 30; echo "LINT end"/' "$APP/scripts/checks.list" && rm "$APP/scripts/checks.list.bak"
+  git -C "$APP" commit -qam slow && git -C "$APP" push -q origin main
+  deploy "\n2\nn\n3\n"
+  expect_rc 1
+  expect_out "Cancelled. Nothing was changed."
+  expect_out "(running so far)"
+  expect_no_log "LINT end"
+  no_leftovers
+}
+
 # A check that exits 77 is skipped, not failed, and named at the end.
 case_skipped_check() {
   fresh skipped
@@ -804,7 +846,7 @@ case_usage() {
   expect_out "mobile[:ios|android]"
 }
 
-SCENARIOS=(full outputs_ready failed_lint skipped_check no_skips engine cancel target_fails unticked_group group_command gradle_busy
+SCENARIOS=(full outputs_ready failed_lint lint_beside_plan lint_fails_early lint_cancel skipped_check no_skips engine cancel target_fails unticked_group group_command gradle_busy
   sites_only first_deploy_target_command infra net_plan net_apply net_apply_other net_apply_errored net_other_failure reuse already_uploaded watch_missing watch_version xctest_fails
   no_simulators tv_leanback bump publish_site lambda_check lambda_check_buildid lambda_check_unstable infra_lambdas outputs_live outputs_stale_only store_without_outputs env_sync sso_margin settings parameters mapkit_token xcode_node demo usage)
 [[ $# -gt 0 ]] && SCENARIOS=("$@")
